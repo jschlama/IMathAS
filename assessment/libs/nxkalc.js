@@ -34,7 +34,7 @@
   'use strict';
   if (window.NXKalc) return;
 
-  var KALC_VERSION = '107';
+  var KALC_VERSION = '108';
 
   // Where the Kalc lives: this file's own server. nx's question pages load
   // engine scripts by full address and set window.staticroot to the engine.
@@ -96,6 +96,9 @@
     if (kind === 'calc') q.push('calc=1');
     else if (!studentList) q.push('display=1', 'minimal=1', 'keepTrace=1', 'showControls=1');
     else q.push('question=1');
+    // A question's graph: a firmer grid, axes and tick labels than the
+    // calculator's own light look, which read as washed out on a question page.
+    if (kind !== 'calc') q.push('bold=1');
     frame.src = ROOT + '/kalc/index.html?' + q.join('&');
     frame.title = 'Graphing calculator';
     frame.setAttribute('allow', 'fullscreen');
@@ -468,7 +471,7 @@
     if (cfg.sketch) {
       var sk = cfg.sketch, skType = cfg.el + ':sketch';
       var m0 = { type: 'kovalna-sketch', shape: sk.shape, snap: true, replyTo: skType };
-      ['scales', 'xSnap', 'ySnap', 'color', 'points'].forEach(function (k) { if (sk[k] != null) m0[k] = sk[k]; });
+      ['scales', 'xSnap', 'ySnap', 'color', 'pointColor', 'pointSize', 'labelSize', 'points'].forEach(function (k) { if (sk[k] != null) m0[k] = sk[k]; });
       calc._post(m0);
       var round6 = function (v) { return Math.round(v * 1e6) / 1e6; };
       window.addEventListener('message', function (ev) {
