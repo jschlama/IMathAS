@@ -10264,16 +10264,18 @@ const Graph = {
     // Returns { text, frac } where frac = { sign, numer, denom } for stacked rendering
     const parsePiTick = (v, step) => {
       if (!step) return { text: Graph.fmtTick(v) };
+      // Twenty-fourths: eighths AND twelfths. Twelfths alone left every odd
+      // eighth of a π/8 step (π/8, 3π/8, …) printed as a decimal (0.39, 1.2).
       const piRatio = v / Math.PI;
-      if (Math.abs(piRatio - Math.round(piRatio * 12) / 12) < 0.001) {
-        const r = Math.round(piRatio * 12) / 12;
+      if (Math.abs(piRatio - Math.round(piRatio * 24) / 24) < 0.001) {
+        const r = Math.round(piRatio * 24) / 24;
         if (Math.abs(r) < 0.001) return { text: '0' };
         if (Math.abs(r - 1) < 0.001) return { text: '\u03C0' };
         if (Math.abs(r + 1) < 0.001) return { text: '-\u03C0' };
         const sign = r < 0 ? '-' : '';
         const absR = Math.abs(r);
         // Try to express as n*pi/d
-        for (let d = 1; d <= 12; d++) {
+        for (let d = 1; d <= 24; d++) {
           const n = absR * d;
           if (Math.abs(n - Math.round(n)) < 0.01) {
             const ni = Math.round(n);
@@ -10384,7 +10386,10 @@ const Graph = {
       // continuously with zoom so grid steps never pop into place.
       const _gridLines = (vals, vertical, alpha) => {
         if (alpha <= 0.02 || !vals.length) return;
-        ctx.globalAlpha = (bold ? 0.95 : 0.5) * alpha;
+        // ?bold=1: the grid in the text colour, faint (so it follows a dark
+        // theme too) — the border colour read as washed out even at full alpha.
+        if (bold) ctx.strokeStyle = txColor;
+        ctx.globalAlpha = (bold ? 0.25 : 0.5) * alpha;
         vals.forEach(v => {
           ctx.beginPath();
           if (vertical) { ctx.moveTo(toScreenX(v), 0); ctx.lineTo(toScreenX(v), h); }
@@ -13617,7 +13622,7 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         }
         // A multiple of π prints as a stacked fraction (3π over 8), as the
         // axis's own π ticks do; anything else as its number.
-        const pieces = [{ t: '(' }, ...coordPieces(pt.x), { t: ', ' }, ...coordPieces(pt.y), { t: ')' }];
+        const pieces = [{ t: '(', paren: true }, ...coordPieces(pt.x), { t: ', ' }, ...coordPieces(pt.y), { t: ')', paren: true }];
         const stacked = pieces.some((q) => q.n);
         const font = '600 ' + fs + 'px system-ui, sans-serif';
         const small = '600 ' + Math.round(fs * 0.9) + 'px system-ui, sans-serif';
@@ -13630,6 +13635,15 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         let ly = above ? sy - r - 6 - down : sy + r + 6 + up;
         if (ly - up < 2) ly = sy + r + 6 + up;
         if (ly + down > h - 2) ly = sy - r - 6 - down;
+        // a plate in the background colour: a grid or axis line never shows
+        // through the label (the halo alone left it in the gaps between letters)
+        ctx.save();
+        ctx.fillStyle = haloColor; ctx.globalAlpha = 0.92;
+        const px0 = lx - tw / 2 - 3, py0 = ly - up - 1, pw0 = tw + 6, ph0 = up + down + 2;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(px0, py0, pw0, ph0, 4); else ctx.rect(px0, py0, pw0, ph0);
+        ctx.fill();
+        ctx.restore();
         drawLabel(ctx, pieces, lx - tw / 2, ly, fs, font, small, textColor, haloColor);
         ctx.restore();
       });
@@ -13862,7 +13876,10 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     const m = /^(-?)(\d*\u03C0)\/(\d+)$/.exec(t);
     return m ? [{ s: m[1], n: m[2], d: m[3] }] : [{ t: t.replace(/^-/, '\u2212') }];
   }
-  function pieceWidth(ctx, q, font, small) {
+  // A paren grows to the fraction's height when the label holds one.
+  const tallParen = (font) => font.replace(/(\d+)px/, (m, n) => Math.round(n * 1.75) + 'px').replace(/^600 /, '300 ');
+  function pieceWidth(ctx, q, font, small, stacked) {
+    if (q.paren && stacked) { ctx.font = tallParen(font); const pw = ctx.measureText(q.t).width; ctx.font = font; return pw + 1; }
     if (!q.n) { ctx.font = font; return ctx.measureText(q.t).width; }
     ctx.font = font; const sw = q.s ? ctx.measureText('\u2212').width + 1 : 0;
     ctx.font = small; const fw = Math.max(ctx.measureText(q.n).width, ctx.measureText(q.d).width) + 3;
@@ -13870,7 +13887,8 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     return sw + fw;
   }
   function labelWidth(ctx, pieces, font, small) {
-    return pieces.reduce((a, q) => a + pieceWidth(ctx, q, font, small), 0);
+    const stacked = pieces.some((q) => q.n);
+    return pieces.reduce((a, q) => a + pieceWidth(ctx, q, font, small, stacked), 0);
   }
   // Each piece haloed in the background colour, then filled in the text colour.
   function drawLabel(ctx, pieces, x, y, fs, font, small, ink, halo) {
@@ -13880,8 +13898,16 @@ setTimeout(() => DataLists.updateAllUI(), 50);
       ctx.strokeStyle = halo; ctx.lineWidth = 4; ctx.strokeText(t, tx, ty);
       ctx.fillStyle = ink; ctx.fillText(t, tx, ty);
     };
+    const stacked = pieces.some((q) => q.n);
     for (const q of pieces) {
-      const pw = pieceWidth(ctx, q, font, small);
+      const pw = pieceWidth(ctx, q, font, small, stacked);
+      if (q.paren && stacked) {
+        // centred on the fraction bar, reaching the numerator's top and the
+        // denominator's foot
+        const big = tallParen(font), bs = parseInt(big.match(/(\d+)px/)[1], 10);
+        ctx.font = big; text(q.t, x + (q.t === ')' ? 1 : 0), y - fs * 0.32 + bs * 0.34); ctx.font = font;
+        x += pw; continue;
+      }
       if (!q.n) { ctx.font = font; text(q.t, x, y); x += pw; continue; }
       let fx = x;
       if (q.s) { ctx.font = font; text('\u2212', fx, y); fx += ctx.measureText('\u2212').width + 1; }

@@ -57,7 +57,27 @@
 
 global $allowedmacros;
 array_push($allowedmacros, 'kalc_graph', 'kalc_add', 'kalc_state', 'kalc_bind', 'kalc_sketch', 'kalc_render',
-    'kalc_read', 'kalc_rows', 'kalc_matches');
+    'kalc_read', 'kalc_rows', 'kalc_matches', 'kalc_pi');
+
+// kalc_pi(x) — x as a multiple of pi, written for display in backticks:
+//   kalc_pi(3*pi/2) = "(3pi)/2", kalc_pi(pi) = "pi", kalc_pi(-pi/4) = "-pi/4",
+//   kalc_pi(4*pi) = "4pi". Denominators up to 48, so a value the sketch rounded
+//   to 6 places still reads as its fraction. Anything else comes back as the
+//   number, rounded to 4 places (kalc_pi(2.5) = "2.5"); a blank stays blank.
+function kalc_pi($x) {
+    if ($x === '' || $x === null || !is_numeric($x)) { return ''; }
+    $x = (float) $x;
+    $k = round($x / M_PI * 48);
+    if (abs($x / M_PI * 48 - $k) > 1e-3) { return (string) round($x, 4); }
+    if ($k == 0) { return '0'; }
+    $sign = $k < 0 ? '-' : '';
+    $n = (int) abs($k); $d = 48;
+    $a = $n; $b = $d; while ($b) { $t = $a % $b; $a = $b; $b = $t; }
+    $n /= $a; $d /= $a;
+    $top = ($n == 1 ? '' : $n) . 'pi';
+    if ($d == 1) { return $sign . $top; }
+    return $sign . ($n == 1 ? 'pi/' . $d : '(' . $top . ')/' . $d);
+}
 
 // The answer box id of a part: qn<thisq-1> on a single-part question,
 // qn<thisq*1000+part> on a multipart one.
