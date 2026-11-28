@@ -10199,7 +10199,12 @@ const Graph = {
     // every frame, so y = x² could never be shown reaching 100 over x = ±10,
     // and no exponential could be shown at all. A locked HOST window
     // (_lockedWindow) is the base each frame so a frozen display can't drift.
-    const base = this._lockedWindow || { xMin: this.xMin, xMax: this.xMax, yMin: this.yMin, yMax: this.yMax };
+    // Only while pan or zoom is FROZEN: a host window that is free to move
+    // (display mode keeps pan and zoom on by default) used to be put back on
+    // every frame, so the zoom buttons and the wheel did nothing.
+    const fz = window._kalcFrozen;
+    const hostHolds = this._lockedWindow && fz && (fz.pan || fz.zoom);
+    const base = hostHolds ? this._lockedWindow : { xMin: this.xMin, xMax: this.xMax, yMin: this.yMin, yMax: this.yMax };
     const bxRange = base.xMax - base.xMin;
     const byRange = base.yMax - base.yMin;
     const xUnitsPerPx = bxRange / w;
@@ -10283,15 +10288,34 @@ const Graph = {
       return { text: Graph.fmtTick(v) };
     };
     // Draw a tick label — stacked fraction if needed
+    // ?bold=1 draws its grid firmly enough to cut through a label, so each
+    // label gets a plate in the background colour (the grid stops at it).
+    const tickPlate = (ctx, x, y, tw, up, down, align) => {
+      if (!window._kalcBold) return;
+      const left = align === 'right' ? x - tw : align === 'left' ? x : x - tw / 2;
+      const fs = ctx.fillStyle, ga = ctx.globalAlpha;
+      ctx.fillStyle = bgColor; ctx.globalAlpha = 1;
+      ctx.fillRect(left - 2, y - up, tw + 4, up + down);
+      ctx.fillStyle = fs; ctx.globalAlpha = ga;
+    };
     const drawTickLabel = (ctx, parsed, x, y, align) => {
       if (parsed.text) {
         ctx.textAlign = align || 'center';
+        const sz0 = parseInt(ctx.font) || 10;
+        tickPlate(ctx, x, y, ctx.measureText(parsed.text).width, sz0, 3, align || 'center');
         ctx.fillText(parsed.text, x, y);
       } else if (parsed.frac) {
         const f = parsed.frac;
         const oldFont = ctx.font;
         const sz = parseInt(oldFont) || 10;
         const smallSz = Math.max(7, sz - 1);
+        {
+          const pw = f.sign ? ctx.measureText(f.sign).width : 0;
+          ctx.font = smallSz + 'px ' + (oldFont.split(' ').slice(1).join(' ') || 'monospace');
+          const fw = Math.max(ctx.measureText(f.numer).width, ctx.measureText(f.denom).width) + 2;
+          ctx.font = oldFont;
+          tickPlate(ctx, x - pw / 2, y, fw + pw, sz * 1.25, sz * 0.75, align || 'center');
+        }
         ctx.textAlign = align || 'center';
         const prefix = f.sign || '';
         const prefixW = prefix ? ctx.measureText(prefix).width : 0;
@@ -10331,8 +10355,11 @@ const Graph = {
       yTicks = ticks(this.yMin, this.yMax, Math.floor(h / 60));
     }
 
+    // ?bold=1 (a question's graph, imathas-nx): a firmer grid, axes and labels.
+    // The calculator's own look stays light.
+    const bold = !!window._kalcBold;
     ctx.strokeStyle = bdColor;
-    ctx.lineWidth = 0.4;
+    ctx.lineWidth = bold ? 0.7 : 0.4;
     ctx.globalAlpha = 0.5;
     if (!window._kalcHideGrid) {
     if (this._polarGrid) {
@@ -10357,7 +10384,7 @@ const Graph = {
       // continuously with zoom so grid steps never pop into place.
       const _gridLines = (vals, vertical, alpha) => {
         if (alpha <= 0.02 || !vals.length) return;
-        ctx.globalAlpha = 0.5 * alpha;
+        ctx.globalAlpha = (bold ? 0.95 : 0.5) * alpha;
         vals.forEach(v => {
           ctx.beginPath();
           if (vertical) { ctx.moveTo(toScreenX(v), 0); ctx.lineTo(toScreenX(v), h); }
@@ -10398,7 +10425,7 @@ const Graph = {
     // Axes
     ctx.strokeStyle = txColor;
     ctx.lineWidth = 1.5;
-    ctx.globalAlpha = 0.3;
+    ctx.globalAlpha = bold ? 0.75 : 0.3;
     if (this.yMin <= 0 && this.yMax >= 0) {
       const y0 = toScreenY(0);
       ctx.beginPath(); ctx.moveTo(0, y0); ctx.lineTo(w, y0); ctx.stroke();
@@ -10410,8 +10437,9 @@ const Graph = {
     ctx.globalAlpha = 1;
 
     // Tick labels
-    ctx.fillStyle = tx3Color;
-    ctx.font = '10px ' + (styles.getPropertyValue('--mono').trim() || 'monospace');
+    ctx.fillStyle = bold ? txColor : tx3Color;
+    if (bold) ctx.globalAlpha = 0.8;
+    ctx.font = (bold ? '11px ' : '10px ') + (styles.getPropertyValue('--mono').trim() || 'monospace');
     ctx.textAlign = 'center';
     // A set step (a snap of 0.25 or π/8 across a wide window) can put ticks a
     // few pixels apart; every tick keeps its grid line, but only every k-th one
@@ -12982,6 +13010,9 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     if (window.self !== window.top || params.get('embedded') === '1') {
       const app = document.querySelector('.app');
       app.classList.add('embedded');
+      // ?bold=1: a question's graph — firmer grid, axes and tick labels
+      // (read in Graph.render). Kovalna's own embeds do not send it.
+      if (params.get('bold') === '1') window._kalcBold = true;
 
       // ─── Display-only mode: ?display=1 ───
       // Hides expression bar, menus, results — shows only graph/viz canvas
@@ -13555,23 +13586,49 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         ctx.restore();
       }
 
-      // Draw points
+      // Draw points. A page may give the handles their own colour and size
+      // (pointColor / pointSize) so they stand apart from the curve. The
+      // label used to be filled with the string 'var(--tx, #333)', which a
+      // canvas cannot read — it kept the point's colour. Now: the text colour,
+      // a halo in the background colour, and above a high point / below a
+      // low one, where the curve does not run.
+      const css = getComputedStyle(document.documentElement);
+      const textColor = css.getPropertyValue('--tx').trim() || '#1a1a1a';
+      const haloColor = css.getPropertyValue('--sf').trim() || '#fff';
+      const r = this.pointSize || POINT_RADIUS;
+      const fs = this.labelSize || 11;
       this.points.forEach((pt, i) => {
         const sx = toSX(pt.x), sy = toSY(pt.y);
         ctx.save();
-        // Filled circle with border
-        ctx.fillStyle = drawColor;
+        ctx.fillStyle = this.pointColor || drawColor;
         ctx.strokeStyle = '#fff';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(sx, sy, POINT_RADIUS, 0, Math.PI * 2);
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill(); ctx.stroke();
-        // Label
-        ctx.fillStyle = 'var(--tx, #333)';
-        ctx.font = '11px system-ui, sans-serif';
-        ctx.textAlign = 'left';
+        // above or below: where the curve is not, next to this point
+        let above = true;
+        if (fit && fit.fn) {
+          const dx = (Graph.xMax - Graph.xMin) / 60;
+          let l = NaN, rr = NaN;
+          try { l = fit.fn(pt.x - dx); rr = fit.fn(pt.x + dx); } catch (e) {}
+          const near = [l, rr].filter((v) => isFinite(v));
+          if (near.length) above = near.every((v) => v <= pt.y + 1e-9);
+        }
         const label = `(${Graph.fmtPi(pt.x, 2)}, ${Graph.fmtPi(pt.y, 2)})`;
-        ctx.fillText(label, sx + 12, sy - 6);
+        ctx.font = '600 ' + fs + 'px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        const tw = ctx.measureText(label).width;
+        let lx = Math.min(Math.max(sx, tw / 2 + 4), w - tw / 2 - 4);
+        let ly = above ? sy - r - 7 : sy + r + fs + 3;
+        if (ly - fs < 2) ly = sy + r + fs + 3;
+        if (ly > h - 3) ly = sy - r - 7;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = haloColor;
+        ctx.lineWidth = 4;
+        ctx.strokeText(label, lx, ly);
+        ctx.fillStyle = textColor;
+        ctx.fillText(label, lx, ly);
         ctx.restore();
       });
 
@@ -13732,6 +13789,9 @@ setTimeout(() => DataLists.updateAllUI(), 50);
       this.points = [];
       this.handle = null;
       this.color = config.color ? (resolveSketchColor(config.color) || config.color) : '#c0392b';
+      this.pointColor = config.pointColor ? (resolveSketchColor(config.pointColor) || config.pointColor) : null;
+      this.pointSize = Number(config.pointSize) > 0 ? Math.min(14, Number(config.pointSize)) : null;
+      this.labelSize = Number(config.labelSize) > 0 ? Math.min(20, Number(config.labelSize)) : null;
       this.snapGrid = config.snap !== false;
       // Trig shapes auto-default x-step to π/2; non-trig revert to the
       // author's configured step. Gear still lets student override either way.
@@ -14574,6 +14634,9 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         scales: msg.scales,
         xSnap: msg.xSnap,
         ySnap: msg.ySnap,
+        pointColor: msg.pointColor,
+        pointSize: msg.pointSize,
+        labelSize: msg.labelSize,
       });
       // Restore previously placed points
       if (msg.points && Array.isArray(msg.points) && msg.points.length > 0) {

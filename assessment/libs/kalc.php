@@ -139,7 +139,9 @@ function kalc_bind($g, $thisq, $part) {
 //           (sine / cosine), or points: [[x1,y1],[x2,y2]]
 //   scales  the x snap steps the student may pick: ["pi/8","pi/4","pi/2","pi","1","0.5"]
 //   xsnap   the x step to start on ("pi/8"); ysnap the y step (1, 0.5, …)
-//   color   the curve's colour
+//   color   the curve's colour (default blue)
+//   pointcolor  the handles' colour (default purple), pointsize their radius in px
+//           (default 7), labelsize the coordinate labels' px (default 13)
 // The numbers are written as the student drags, rounded to 6 places; grade them
 // in the control code as before. A single-part question takes no parts.
 function kalc_sketch($g, $shape, $opts = array()) {
@@ -177,7 +179,20 @@ function kalc_sketch($g, $shape, $opts = array()) {
     if (isset($opts['scales']) && is_array($opts['scales'])) { $sk['scales'] = array_values(array_map('strval', $opts['scales'])); }
     if (isset($opts['xsnap'])) { $sk['xSnap'] = (string) $opts['xsnap']; }
     if (isset($opts['ysnap'])) { $sk['ySnap'] = (string) $opts['ysnap']; }
-    if (isset($opts['color'])) { $sk['color'] = (string) $opts['color']; }
+    // A blue curve and larger purple handles: the handles stand apart from the
+    // curve they shape. Named colours as kalc_add takes them.
+    $named = array('blue' => '#2563eb', 'red' => '#dc2626', 'green' => '#16a34a', 'purple' => '#7c3aed',
+        'gold' => '#ca8a04', 'black' => '#111827', 'orange' => '#ea580c', 'pink' => '#db2777',
+        'teal' => '#0d9488', 'gray' => '#6b7280', 'grey' => '#6b7280');
+    $col = function ($v, $dflt) use ($named) {
+        $v = strtolower(trim((string) $v));
+        if (isset($named[$v])) { return $named[$v]; }
+        return preg_match('/^#[0-9a-f]{6}$/', $v) ? $v : $dflt;
+    };
+    $sk['color'] = $col($opts['color'] ?? '', '#2563eb');
+    $sk['pointColor'] = $col($opts['pointcolor'] ?? '', '#7c3aed');
+    $sk['pointSize'] = (isset($opts['pointsize']) && is_numeric($opts['pointsize'])) ? max(3, min(14, (float) $opts['pointsize'])) : 7;
+    $sk['labelSize'] = (isset($opts['labelsize']) && is_numeric($opts['labelsize'])) ? max(9, min(20, (float) $opts['labelsize'])) : 13;
     $g['sketch'] = $sk;
     return $g;
 }
