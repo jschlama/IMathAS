@@ -13615,20 +13615,22 @@ setTimeout(() => DataLists.updateAllUI(), 50);
           const near = [l, rr].filter((v) => isFinite(v));
           if (near.length) above = near.every((v) => v <= pt.y + 1e-9);
         }
-        const label = `(${Graph.fmtPi(pt.x, 2)}, ${Graph.fmtPi(pt.y, 2)})`;
-        ctx.font = '600 ' + fs + 'px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        const tw = ctx.measureText(label).width;
+        // A multiple of π prints as a stacked fraction (3π over 8), as the
+        // axis's own π ticks do; anything else as its number.
+        const pieces = [{ t: '(' }, ...coordPieces(pt.x), { t: ', ' }, ...coordPieces(pt.y), { t: ')' }];
+        const stacked = pieces.some((q) => q.n);
+        const font = '600 ' + fs + 'px system-ui, sans-serif';
+        const small = '600 ' + Math.round(fs * 0.9) + 'px system-ui, sans-serif';
+        ctx.font = font;
+        const tw = labelWidth(ctx, pieces, font, small);
         let lx = Math.min(Math.max(sx, tw / 2 + 4), w - tw / 2 - 4);
-        let ly = above ? sy - r - 7 : sy + r + fs + 3;
-        if (ly - fs < 2) ly = sy + r + fs + 3;
-        if (ly > h - 3) ly = sy - r - 7;
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = haloColor;
-        ctx.lineWidth = 4;
-        ctx.strokeText(label, lx, ly);
-        ctx.fillStyle = textColor;
-        ctx.fillText(label, lx, ly);
+        // the baseline, kept clear of the point: a stacked label reaches
+        // further up (its numerator) and down (its denominator)
+        const up = stacked ? fs * 1.15 : fs * 0.8, down = stacked ? fs * 0.9 : fs * 0.25;
+        let ly = above ? sy - r - 6 - down : sy + r + 6 + up;
+        if (ly - up < 2) ly = sy + r + 6 + up;
+        if (ly + down > h - 2) ly = sy - r - 6 - down;
+        drawLabel(ctx, pieces, lx - tw / 2, ly, fs, font, small, textColor, haloColor);
         ctx.restore();
       });
 
@@ -13853,10 +13855,55 @@ setTimeout(() => DataLists.updateAllUI(), 50);
 
   // Color resolver (mirrors API named colors)
   const _sketchColors = { blue:'#5a8ab5', red:'#c0392b', green:'#27864a', purple:'#8b5cf6', gold:'#e6a817', black:'#1a1a1a', orange:'#f97316', pink:'#ec4899', teal:'#14b8a6', gray:'#64748b' };
+  // A coordinate as label pieces: text, or a stacked fraction of π
+  // ({ s: sign, n: numerator, d: denominator }) from Graph.fmtPi's "-3π/8".
+  function coordPieces(v) {
+    const t = String(Graph.fmtPi(v, 2));
+    const m = /^(-?)(\d*\u03C0)\/(\d+)$/.exec(t);
+    return m ? [{ s: m[1], n: m[2], d: m[3] }] : [{ t: t.replace(/^-/, '\u2212') }];
+  }
+  function pieceWidth(ctx, q, font, small) {
+    if (!q.n) { ctx.font = font; return ctx.measureText(q.t).width; }
+    ctx.font = font; const sw = q.s ? ctx.measureText('\u2212').width + 1 : 0;
+    ctx.font = small; const fw = Math.max(ctx.measureText(q.n).width, ctx.measureText(q.d).width) + 3;
+    ctx.font = font;
+    return sw + fw;
+  }
+  function labelWidth(ctx, pieces, font, small) {
+    return pieces.reduce((a, q) => a + pieceWidth(ctx, q, font, small), 0);
+  }
+  // Each piece haloed in the background colour, then filled in the text colour.
+  function drawLabel(ctx, pieces, x, y, fs, font, small, ink, halo) {
+    ctx.textAlign = 'left';
+    ctx.lineJoin = 'round';
+    const text = (t, tx, ty) => {
+      ctx.strokeStyle = halo; ctx.lineWidth = 4; ctx.strokeText(t, tx, ty);
+      ctx.fillStyle = ink; ctx.fillText(t, tx, ty);
+    };
+    for (const q of pieces) {
+      const pw = pieceWidth(ctx, q, font, small);
+      if (!q.n) { ctx.font = font; text(q.t, x, y); x += pw; continue; }
+      let fx = x;
+      if (q.s) { ctx.font = font; text('\u2212', fx, y); fx += ctx.measureText('\u2212').width + 1; }
+      const fw = x + pw - fx, mid = y - fs * 0.32;
+      ctx.font = small;
+      ctx.textAlign = 'center';
+      text(q.n, fx + fw / 2, mid - fs * 0.14);
+      text(q.d, fx + fw / 2, mid + fs * 0.78);
+      ctx.textAlign = 'left';
+      ctx.beginPath(); ctx.moveTo(fx + 1, mid); ctx.lineTo(fx + fw - 1, mid);
+      ctx.strokeStyle = halo; ctx.lineWidth = 4; ctx.stroke();
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1, fs / 12); ctx.stroke();
+      x += pw;
+    }
+    ctx.font = font;
+  }
+
   function resolveSketchColor(c) { return c && c.startsWith('#') ? c : (_sketchColors[c] || null); }
 
   // Expose globally
   window._kalcSketch = sketch;
+  sketch.coordPieces = coordPieces; // the smoke test reads a label's pieces
 
   // ─── Inject sketch CSS ───
   const sketchStyle = document.createElement('style');

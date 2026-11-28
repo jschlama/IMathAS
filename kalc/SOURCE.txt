@@ -1,6 +1,6 @@
 Kovalna Kalc, copied by tools/sync-kalc.sh
-source: jschlama/KOVALNA-2.0 @ b4f78ce7ff3f669b6b5cf2023a8539a45b4bde2a
-KALC_EMBED_VERSION: 108
+source: jschlama/KOVALNA-2.0 @ a7acc129169bf5cb8f6f9e82c0d22377c8b9b4e1
+KALC_EMBED_VERSION: 109
 
 Licences: the Kalc is KOVALNA's own. MathLive (lib/mathlive) is MIT; DM Sans and JetBrains Mono
 (lib/font, and the KaTeX fonts in lib/mathlive/fonts) are under the SIL Open Font License 1.1.
