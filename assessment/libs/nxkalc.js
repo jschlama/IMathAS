@@ -26,6 +26,7 @@
  * Clicks on the graph reach the question's element as click events whose
  * position pixelsToMath maps to the graph point (questions that ask "click").
  * setState takes a state object or its JSON text.
+ * kalc.php's kalc_sketch: the Kalc's sketch tool, its numbers into answer parts.
  * Not yet (they warn once and do nothing): HelperExpression, sliders
  * (sliderBounds), notes, folders, images.
  */
@@ -33,7 +34,7 @@
   'use strict';
   if (window.NXKalc) return;
 
-  var KALC_VERSION = '106';
+  var KALC_VERSION = '107';
 
   // Where the Kalc lives: this file's own server. nx's question pages load
   // engine scripts by full address and set window.staticroot to the engine.
@@ -460,6 +461,38 @@
 
     function studentRows() {
       return calc._list().filter(function (e) { return !(e.tag && /^(kq:|d:)/.test(e.tag)); });
+    }
+
+    // A sketch (kalc_sketch): the student places and drags the curve's points;
+    // each number the Kalc fits goes to its answer part as they drag.
+    if (cfg.sketch) {
+      var sk = cfg.sketch, skType = cfg.el + ':sketch';
+      var m0 = { type: 'kovalna-sketch', shape: sk.shape, snap: true, replyTo: skType };
+      ['scales', 'xSnap', 'ySnap', 'color', 'points'].forEach(function (k) { if (sk[k] != null) m0[k] = sk[k]; });
+      calc._post(m0);
+      var round6 = function (v) { return Math.round(v * 1e6) / 1e6; };
+      window.addEventListener('message', function (ev) {
+        if (ev.source !== calc._kalcFrame.contentWindow || !ev.data || ev.data.type !== skType) return;
+        var co = ev.data.coefficients;
+        if (ev.data.partial || !co) return;
+        var vals = {};
+        Object.keys(co).forEach(function (k) { if (isFinite(co[k])) vals[k] = co[k]; });
+        if ((sk.shape === 'sine' || sk.shape === 'cosine') && vals.b) vals.p = 2 * Math.PI / vals.b;
+        Object.keys(sk.parts || {}).forEach(function (name) {
+          if (name in vals) setAnswer(sk.parts[name], null, String(round6(vals[name])));
+        });
+        if (sk.eq != null) {
+          var eq = String(ev.data.eq || '').replace(/^\s*y\s*=\s*/, '');
+          if ((sk.shape === 'sine' || sk.shape === 'cosine') && vals.p) {
+            var fn = sk.shape === 'cosine' ? '\\cos' : '\\sin';
+            var latex = round6(vals.a) + fn + '\\left(\\frac{2\\pi}{' + round6(vals.p) + '}\\left(x-\\left(' + round6(vals.c) + '\\right)\\right)\\right)+\\left(' + round6(vals.d) + '\\right)';
+            var text = round6(vals.a) + '*' + (sk.shape === 'cosine' ? 'cos' : 'sin') + '((2*pi/' + round6(vals.p) + ')*(x-(' + round6(vals.c) + ')))+(' + round6(vals.d) + ')';
+            setAnswer(sk.eq, latex, text);
+          } else if (eq) {
+            setAnswer(sk.eq, null, eq);
+          }
+        }
+      });
     }
 
     var stateQn = cfg.state && cfg.state.qn;

@@ -10413,14 +10413,32 @@ const Graph = {
     ctx.fillStyle = tx3Color;
     ctx.font = '10px ' + (styles.getPropertyValue('--mono').trim() || 'monospace');
     ctx.textAlign = 'center';
+    // A set step (a snap of 0.25 or π/8 across a wide window) can put ticks a
+    // few pixels apart; every tick keeps its grid line, but only every k-th one
+    // — counted from 0, so labels stay on round values — is labelled, so labels
+    // never overprint. Automatic ticks are already spaced for their labels.
+    // k is a power of two, so the labelled values stay clean multiples of the
+    // step (0.25 labels whole numbers, π/8 labels π/2 or π) — every third tick
+    // of 0.25 labelled 0.75, 2.25 and the like, and 2.25 printed as "2.3".
+    const labelEvery = (step, span, px, minPx) => {
+      if (!step) return 1;
+      let k = 1;
+      while (k < 1024 && k * step / span * px < minPx) k *= 2;
+      return k;
+    };
+    const xEvery = labelEvery(xStep, this.xMax - this.xMin, w, 40);
+    const yEvery = labelEvery(yStep, this.yMax - this.yMin, h, 16);
+    const onLabel = (v, step, every) => every === 1 || Math.abs(Math.round(v / step)) % every === 0;
     xTicks.forEach(v => {
       if (Math.abs(v) < 1e-10) return;
+      if (!onLabel(v, xStep, xEvery)) return;
       const xParsed = xStep ? parsePiTick(v, xStep) : { text: Graph.fmtTick(v) };
       drawTickLabel(ctx, xParsed, toScreenX(v), Math.min(Math.max(toScreenY(0) + 14, 14), h - 4), 'center');
     });
     ctx.textAlign = 'right';
     yTicks.forEach(v => {
       if (Math.abs(v) < 1e-10) return;
+      if (!onLabel(v, yStep, yEvery)) return;
       const yParsed = yStep ? parsePiTick(v, yStep) : { text: Graph.fmtTick(v) };
       drawTickLabel(ctx, yParsed, Math.min(Math.max(toScreenX(0) - 6, 28), w - 4), toScreenY(v) + 3, 'right');
     });
@@ -13165,6 +13183,21 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     { label: '\u03C0/6', value: Math.PI / 6 },
   ];
 
+  // A snap step as an embedding page writes it: a number, or text with pi —
+  // 'pi', 'pi/8', '2pi/3', '0.25'. Returns { label, value } or null.
+  function parseStep(v) {
+    if (typeof v === 'number') return isFinite(v) && v > 0 ? { label: String(+v.toFixed(6)), value: v } : null;
+    const t = String(v || '').trim().toLowerCase().replace(/\s+/g, '').replace(/\u03c0/g, 'pi');
+    const m = t.match(/^(\d*\.?\d*)\*?pi(?:\/(\d+))?$/);
+    if (m) {
+      const k = m[1] ? parseFloat(m[1]) : 1, d = m[2] ? parseInt(m[2], 10) : 1;
+      if (!(k > 0) || !(d > 0)) return null;
+      return { label: (k === 1 ? '' : String(k)) + '\u03C0' + (d === 1 ? '' : '/' + d), value: k * Math.PI / d };
+    }
+    const n = parseFloat(t);
+    return isFinite(n) && n > 0 && /^\d*\.?\d+$/.test(t) ? { label: t, value: n } : null;
+  }
+
   // ─── Curve fitting functions ───
   const Fit = {
     line(p1, p2) {
@@ -13284,7 +13317,9 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     handle: null,   // optional 3rd handle for ellipse/hyperbola { x, y }
     color: '#c0392b',
     snapGrid: true,
-    snapScale: 1,   // grid snap unit
+    snapScale: 1,   // grid snap unit (x)
+    ySnap: 1,       // grid snap unit (y)
+    scales: null,   // the x steps the gear offers (null = SCALES)
     showEq: false,
     replyTo: null,
     locked: false,
@@ -13298,7 +13333,7 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     snap(val, axis) {
       if (!this.snapGrid) return val;
       // X uses the selected scale (π, π/2, etc.), Y always snaps to 1
-      const s = axis === 'y' ? 1 : this.snapScale;
+      const s = axis === 'y' ? (this.ySnap || 1) : this.snapScale;
       return Math.round(val / s) * s;
     },
 
@@ -13602,7 +13637,7 @@ setTimeout(() => DataLists.updateAllUI(), 50);
       scaleLabel.textContent = 'x scale';
       gearMenu.appendChild(scaleLabel);
       const self = this;
-      SCALES.forEach(s => {
+      (this.scales || SCALES).forEach(s => {
         const btn = document.createElement('button');
         btn.className = 'sketch-scale-btn' + (Math.abs(self.snapScale - s.value) < 1e-6 ? ' active' : '');
         btn.textContent = s.label;
@@ -13612,8 +13647,9 @@ setTimeout(() => DataLists.updateAllUI(), 50);
           gearMenu.querySelectorAll('.sketch-scale-btn.active').forEach(b => b.classList.remove('active'));
           btn.classList.add('active');
           Graph._xStep = String(s.value);
-          // Keep Y step at 1 for integer snapping (trig graphs need π on X but integers on Y)
-          Graph._yStep = '1';
+          // Y keeps its own step (1 unless the page set one): trig graphs need
+          // π on X but whole numbers, or halves, on Y.
+          Graph._yStep = String(self.ySnap || 1);
           Graph.render();
         };
         gearMenu.appendChild(btn);
@@ -13719,6 +13755,15 @@ setTimeout(() => DataLists.updateAllUI(), 50);
       else if (gxs.includes('pi')) { const m = gxs.match(/^(\d*\.?\d*)\s*\*?\s*pi(?:\s*\/\s*(\d+))?$/); if (m) initSnap = (m[1] ? parseFloat(m[1]) : 1) * Math.PI / (m[2] ? parseInt(m[2]) : 1); }
       else { const n = parseFloat(gxs); if (!isNaN(n) && n > 0) initSnap = n; }
       this.snapScale = initSnap;
+      // The page's own steps (a question's wave snaps to pi/8 and halves):
+      // `scales` for the gear's x buttons, `xSnap` to start on, `ySnap` for y.
+      this.scales = Array.isArray(config.scales) ? config.scales.map(parseStep).filter(Boolean) : null;
+      if (this.scales && !this.scales.length) this.scales = null;
+      const xs = config.xSnap != null ? parseStep(config.xSnap) : null;
+      if (xs) { this.snapScale = xs.value; Graph._xStep = String(xs.value); }
+      const ys = config.ySnap != null ? parseStep(config.ySnap) : null;
+      this.ySnap = ys ? ys.value : 1;
+      Graph._yStep = String(this.ySnap);
       this.showEq = !!config.showEq;
       this.replyTo = config.replyTo || null;
       this.locked = false;
@@ -14526,6 +14571,9 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         asymptote: msg.asymptote,
         hideScaleButtons: msg.hideScaleButtons,
         hideTrace: msg.hideTrace,
+        scales: msg.scales,
+        xSnap: msg.xSnap,
+        ySnap: msg.ySnap,
       });
       // Restore previously placed points
       if (msg.points && Array.isArray(msg.points) && msg.points.length > 0) {
