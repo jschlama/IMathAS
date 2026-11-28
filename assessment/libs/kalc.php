@@ -56,7 +56,7 @@
 //   [xmin, xmax] (default the window) where both are defined.
 
 global $allowedmacros;
-array_push($allowedmacros, 'kalc_graph', 'kalc_add', 'kalc_state', 'kalc_bind', 'kalc_render',
+array_push($allowedmacros, 'kalc_graph', 'kalc_add', 'kalc_state', 'kalc_bind', 'kalc_sketch', 'kalc_render',
     'kalc_read', 'kalc_rows', 'kalc_matches');
 
 // The answer box id of a part: qn<thisq-1> on a single-part question,
@@ -78,6 +78,7 @@ function kalc_graph($thisq, $opts = array()) {
     return array(
         'kalc' => 1,
         'id' => 'kalc' . (int) $thisq . $suffix,
+        'thisq' => (int) $thisq,
         'window' => $w,
         'input' => isset($opts['input']) ? _kalc_bool($opts['input']) : false,
         'height' => isset($opts['height']) ? max(160, min(1200, (int) $opts['height'])) : 400,
@@ -125,6 +126,62 @@ function kalc_bind($g, $thisq, $part) {
     return $g;
 }
 
+// kalc_sketch(g, shape, options) — the student builds a curve by placing and
+//   dragging points (the Kalc's sketch tool), and its numbers go to answer parts.
+//   shape   sine, cosine, line, parabola, abs, exponential, sqrt, circle
+//   parts   ["a"=>0, "p"=>1, "c"=>2, "d"=>3] — which part each number goes to.
+//           sine / cosine: a (amplitude, signed), b (2pi/period), p (period),
+//           c (phase: sine's midline point / cosine's first max or min), d (midline).
+//           line: m, b. parabola, abs: a, h, k. circle: h, k, r.
+//   eq      a part (usually numfunc) that gets the curve's equation as typed
+//   start   where the curve starts — the numbers last kept, so the student finds
+//           their work as they left it: ["a"=>$stuA, "p"=>$stuP, "c"=>$stuC, "d"=>$stuD]
+//           (sine / cosine), or points: [[x1,y1],[x2,y2]]
+//   scales  the x snap steps the student may pick: ["pi/8","pi/4","pi/2","pi","1","0.5"]
+//   xsnap   the x step to start on ("pi/8"); ysnap the y step (1, 0.5, …)
+//   color   the curve's colour
+// The numbers are written as the student drags, rounded to 6 places; grade them
+// in the control code as before. A single-part question takes no parts.
+function kalc_sketch($g, $shape, $opts = array()) {
+    if (!is_array($g) || empty($g['kalc'])) { echo 'kalc_sketch: pass the graph from kalc_graph. '; return $g; }
+    if (!is_array($opts)) { $opts = array(); }
+    $shape = strtolower(trim((string) $shape));
+    if (!in_array($shape, array('sine', 'cosine', 'line', 'parabola', 'abs', 'exponential', 'sqrt', 'circle'), true)) {
+        echo "kalc_sketch: unknown shape \"$shape\". "; return $g;
+    }
+    $sk = array('shape' => $shape, 'parts' => array());
+    if (isset($opts['parts']) && is_array($opts['parts'])) {
+        foreach ($opts['parts'] as $name => $pn) {
+            if (preg_match('/^[a-z]$/', (string) $name)) { $sk['parts'][(string) $name] = _kalc_qnid($g['thisq'], $pn); }
+        }
+    }
+    if (isset($opts['eq'])) { $sk['eq'] = _kalc_qnid($g['thisq'], $opts['eq']); }
+    if (isset($opts['start']) && is_array($opts['start'])) {
+        $st = $opts['start'];
+        $num = function ($v) { return is_numeric($v) ? (float) $v : null; };
+        if (isset($st[0]) && is_array($st[0])) {
+            $pts = array();
+            foreach ($st as $p) { if (is_array($p) && count($p) >= 2 && is_numeric($p[0]) && is_numeric($p[1])) { $pts[] = array('x' => (float) $p[0], 'y' => (float) $p[1]); } }
+            if (count($pts) >= 2) { $sk['points'] = array_slice($pts, 0, 2); }
+        } elseif (($shape === 'sine' || $shape === 'cosine')) {
+            $a = $num($st['a'] ?? null); $c = $num($st['c'] ?? null); $d = $num($st['d'] ?? null);
+            $p = $num($st['p'] ?? null);
+            if ($p === null && $num($st['b'] ?? null)) { $p = 2 * M_PI / $num($st['b']); }
+            if ($a !== null && $c !== null && $d !== null && $p !== null && abs($p) > 1e-9) {
+                $sk['points'] = $shape === 'cosine'
+                    ? array(array('x' => $c, 'y' => $d + $a), array('x' => $c + $p / 2, 'y' => $d - $a))
+                    : array(array('x' => $c, 'y' => $d), array('x' => $c + $p / 4, 'y' => $d + $a));
+            }
+        }
+    }
+    if (isset($opts['scales']) && is_array($opts['scales'])) { $sk['scales'] = array_values(array_map('strval', $opts['scales'])); }
+    if (isset($opts['xsnap'])) { $sk['xSnap'] = (string) $opts['xsnap']; }
+    if (isset($opts['ysnap'])) { $sk['ySnap'] = (string) $opts['ysnap']; }
+    if (isset($opts['color'])) { $sk['color'] = (string) $opts['color']; }
+    $g['sketch'] = $sk;
+    return $g;
+}
+
 function kalc_render($g) {
     if (!is_array($g) || empty($g['kalc'])) { echo 'kalc_render: pass the graph from kalc_graph. '; return ''; }
     $cfg = array(
@@ -133,6 +190,7 @@ function kalc_render($g) {
     );
     if (isset($g['state'])) { $cfg['state'] = $g['state']; }
     if (isset($g['bind'])) { $cfg['bind'] = $g['bind']; }
+    if (isset($g['sketch'])) { $cfg['sketch'] = $g['sketch']; }
     // JSON_HEX_*: nothing in an expression can close the script block.
     $json = json_encode($cfg, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
     $src = $GLOBALS['staticroot'] . '/assessment/libs/nxkalc.js';
