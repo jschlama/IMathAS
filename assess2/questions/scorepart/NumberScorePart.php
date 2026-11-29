@@ -57,7 +57,7 @@ class NumberScorePart implements ScorePart
             require_once __DIR__.'/../../../assessment/libs/units.php';
         }
         
-        $givenans = normalizemathunicode($givenans);
+        $givenans = dnewords(normalizemathunicode($givenans));
 
         if (in_array('nosoln',$ansformats) || in_array('nosolninf',$ansformats)) {
             list($givenans, $answer) = scorenosolninf($qn, $givenans, $answer, $ansprompt ?? '');

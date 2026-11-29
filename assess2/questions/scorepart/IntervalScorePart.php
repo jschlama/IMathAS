@@ -56,7 +56,7 @@ class IntervalScorePart implements ScorePart
           $givenansval = $_POST["qn$qn-val"];
         }
 
-        $givenans = normalizemathunicode($givenans);
+        $givenans = dnewords(normalizemathunicode($givenans));
         $givenans = str_replace('cup', 'U', $givenans);
         $givenans = trim($givenans," ,");
 

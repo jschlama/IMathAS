@@ -43,7 +43,7 @@ class AlgebraicNTupleScorePart implements ScorePart
 
         if ($multi) { $qn = ($qn+1)*1000+$partnum; }
         
-        $givenans = normalizemathunicode($givenans);
+        $givenans = dnewords(normalizemathunicode($givenans));
         $givenans = str_replace(array('(:',':)','<<','>>'), array('<','>','<','>'), $givenans);
         $givenans = trim($givenans," ,");
         $answer = normalizemathunicode($answer);

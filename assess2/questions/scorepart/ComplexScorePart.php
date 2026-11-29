@@ -56,7 +56,7 @@ class ComplexScorePart implements ScorePart
                 $_POST["qn$qn-val"] = $givenans;
             }
         }
-        $givenans = normalizemathunicode($givenans);
+        $givenans = dnewords(normalizemathunicode($givenans));
         $givenans = trim($givenans," ,");
         $scorePartResult->setLastAnswerAsGiven($givenans);
         if ($anstype == 'calccomplex' && $hasNumVal) {
