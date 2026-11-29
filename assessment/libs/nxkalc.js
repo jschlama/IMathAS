@@ -550,8 +550,12 @@
         if (v === shown || (v && unfinished(v))) return;
         shown = v;
         if (!v) { calc._post({ type: 'kovalna-remove', tag: 'kq:follow' }); return; }
+        // IMathAS writes the box with spaces ("2 sin(x)+1"); the Kalc does not read
+        // a space as multiplication. Spaces beside an operator go; a space left
+        // between two terms is the product it means.
+        var t = v.replace(/\s*([-+*\/^=<>(),\[\]])\s*/g, '$1').replace(/\s+/g, '*');
         // an expression in x is y = it; an equation (y = ..., x^2+y^2 = 9) as written
-        var eq = /[=<>]/.test(v) ? v : 'y=' + v;
+        var eq = /[=<>]/.test(t) ? t : 'y=' + t;
         // ghost: drawn, not listed (the box already shows the formula)
         calc._post({ type: 'kovalna-add', tag: 'kq:follow', eq: eq, color: '#6d28d9', ghost: true, fixed: true });
       };
