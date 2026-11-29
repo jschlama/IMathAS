@@ -20,6 +20,8 @@
 //           an expression in x graphs without "y =") / false: a graph to read
 //   height  pixels of graph (default 400)
 //   lock    true: no pan or zoom
+//   keypoints  false: no key-point dots or click-to-label on the curves (a dense
+//           curve, or a question about the points themselves)
 //   xstep   the x axis's tick step: "pi", "pi/2", 0.5 … (default automatic)
 //   suffix  for a second graph in one question: kalc_graph($thisq, [..., "suffix"=>"b"])
 //
@@ -108,6 +110,7 @@ function kalc_graph($thisq, $opts = array()) {
         'height' => isset($opts['height']) ? max(160, min(1200, (int) $opts['height'])) : 400,
         'lock' => isset($opts['lock']) ? _kalc_bool($opts['lock']) : false,
         'xstep' => isset($opts['xstep']) ? (string) $opts['xstep'] : null,
+        'keypoints' => isset($opts['keypoints']) ? _kalc_bool($opts['keypoints']) : true,
         'rows' => array(),
     );
 }
@@ -232,6 +235,8 @@ function kalc_sketch($g, $shape, $opts = array()) {
 //   start   x the point starts at (the student's kept answer, else your start)
 //   snap    the x step it moves in: 0.25, "pi/12", … (counted from `from`)
 //   color   the highlight (default red); pointcolor the point (default purple)
+//   frompart  the start is a second handle the student moves; its x goes to this
+//           part (both ends then step on the snap grid counted from 0)
 function kalc_marker($g, $expr, $opts = array()) {
     if (!is_array($g) || empty($g['kalc'])) { echo 'kalc_marker: pass the graph from kalc_graph. '; return $g; }
     if (!is_array($opts)) { $opts = array(); }
@@ -242,6 +247,7 @@ function kalc_marker($g, $expr, $opts = array()) {
     if (isset($opts['snap'])) { $mk['snap'] = (string) $opts['snap']; }
     if (isset($opts['color'])) { $mk['color'] = (string) $opts['color']; }
     if (isset($opts['pointcolor'])) { $mk['pointColor'] = (string) $opts['pointcolor']; }
+    if (isset($opts['frompart'])) { $mk['fromQn'] = _kalc_qnid($g['thisq'], $opts['frompart']); $mk['fromMoves'] = true; }
     $g['marker'] = $mk;
     return $g;
 }
@@ -253,6 +259,7 @@ function kalc_render($g) {
         'lock' => $g['lock'], 'rows' => $g['rows'],
     );
     if (!empty($g['xstep'])) { $cfg['xstep'] = $g['xstep']; }
+    if (isset($g['keypoints']) && !$g['keypoints']) { $cfg['keypoints'] = false; }
     if (isset($g['state'])) { $cfg['state'] = $g['state']; }
     if (isset($g['bind'])) { $cfg['bind'] = $g['bind']; }
     if (isset($g['sketch'])) { $cfg['sketch'] = $g['sketch']; }

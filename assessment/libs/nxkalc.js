@@ -34,7 +34,7 @@
   'use strict';
   if (window.NXKalc) return;
 
-  var KALC_VERSION = '111';
+  var KALC_VERSION = '112';
 
   // Where the Kalc lives: this file's own server. nx's question pages load
   // engine scripts by full address and set window.staticroot to the engine.
@@ -453,6 +453,8 @@
     elt.setAttribute('data-nxkalc', '1');
     elt.style.height = (cfg.height || 400) + 'px';
     var calc = new Calculator(elt, { expressions: !!cfg.input, lockViewport: !!cfg.lock }, 'graphing');
+    // keypoints false: no key-point dots or labels (only that is frozen)
+    if (cfg.keypoints === false) calc._post({ type: 'kovalna-freeze', input: false, pan: !!cfg.lock, zoom: !!cfg.lock, trace: false, keyPoints: true });
     var w = cfg.window || [-10, 10, -10, 10];
     var win = { xmin: w[0], xmax: w[1], ymin: w[2], ymax: w[3], xstep: cfg.xstep || null };
     calc._post({ type: 'kovalna-clear' });
@@ -507,15 +509,17 @@
     if (cfg.marker) {
       var mk = cfg.marker, mkType = cfg.el + ':marker', mkMoved = false;
       var mm = { type: 'kovalna-marker', expr: mk.expr, from: mk.from, x: mk.x, replyTo: mkType };
-      ['snap', 'color', 'pointColor'].forEach(function (k) { if (mk[k] != null) mm[k] = mk[k]; });
+      ['snap', 'color', 'pointColor', 'fromMoves'].forEach(function (k) { if (mk[k] != null) mm[k] = mk[k]; });
       calc._post(mm);
       window.addEventListener('message', function (ev) {
         if (ev.source !== calc._kalcFrame.contentWindow || !ev.data || ev.data.type !== mkType) return;
-        var x = Number(ev.data.x);
-        if (!isFinite(x) || mk.qn == null) return;
-        if (!mkMoved && Math.abs(x - mk.x) < 1e-9) return;
+        var x = Number(ev.data.x), from = Number(ev.data.from);
+        if (!isFinite(x)) return;
+        // with a moving start (frompart), both ends go to their parts once either moves
+        if (!mkMoved && Math.abs(x - mk.x) < 1e-9 && (!mk.fromMoves || Math.abs(from - mk.from) < 1e-9)) return;
         mkMoved = true;
-        setAnswer(mk.qn, null, String(x));
+        if (mk.qn != null) setAnswer(mk.qn, null, String(x));
+        if (mk.fromQn != null && isFinite(from)) setAnswer(mk.fromQn, null, String(from));
       });
     }
 

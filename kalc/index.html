@@ -13414,6 +13414,9 @@ setTimeout(() => DataLists.updateAllUI(), 50);
       if (this.mode === 'marker') {
         const p = this._markerScreen(w, h);
         if (p && Math.hypot(p.x - mx, p.y - my) < SNAP_RADIUS + 4) { this._dragging = 'marker'; return true; }
+        // fromMoves: the start is a second handle
+        const q = this.marker.fromMoves ? this._markerScreen(w, h, this.marker.from) : null;
+        if (q && Math.hypot(q.x - mx, q.y - my) < SNAP_RADIUS + 4) { this._dragging = 'markerFrom'; return true; }
         return false;
       }
       // Check each point
@@ -13442,10 +13445,14 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     // ─── Drag point ───
     onDrag(mx, my, w, h) {
       if (this._dragging === null || this.locked) return;
-      if (this._dragging === 'marker') {
+      if (this._dragging === 'marker' || this._dragging === 'markerFrom') {
+        // steps counted from `from`; with both ends moving, from 0 (so either end
+        // can land on any step)
         const m = this.marker, x = this.screenToMath(mx, my, w, h).x;
-        const nx = m.step ? Math.round((x - m.from) / m.step) * m.step + m.from : x;
-        if (nx !== m.x) { m.x = nx; Graph.render(); this.reportMarker(); }
+        const base = m.fromMoves ? 0 : m.from;
+        const nx = m.step ? Math.round((x - base) / m.step) * m.step + base : x;
+        const key = this._dragging === 'marker' ? 'x' : 'from';
+        if (nx !== m[key]) { m[key] = nx; Graph.render(); this.reportMarker(); }
         return;
       }
       const raw = this.screenToMath(mx, my, w, h);
@@ -13894,19 +13901,21 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         color: resolveSketchColor(cfg.color) || cfg.color || '#dc2626',
         pointColor: resolveSketchColor(cfg.pointColor) || cfg.pointColor || '#7c3aed',
         replyTo: cfg.replyTo || null,
+        fromMoves: cfg.fromMoves === true,
       };
       this.hideTrace = true;
       Graph.render();
       this.reportMarker();
       return true;
     },
-    _markerScreen(w, h) {
+    _markerScreen(w, h, at) {
       const m = this.marker;
       if (!m) return null;
+      const px = at === undefined ? m.x : at;
       let y = NaN;
-      try { y = m.fn(m.x); } catch (e) {}
+      try { y = m.fn(px); } catch (e) {}
       if (!isFinite(y)) return null;
-      return { x: (m.x - Graph.xMin) / (Graph.xMax - Graph.xMin) * w, y: (Graph.yMax - y) / (Graph.yMax - Graph.yMin) * h };
+      return { x: (px - Graph.xMin) / (Graph.xMax - Graph.xMin) * w, y: (Graph.yMax - y) / (Graph.yMax - Graph.yMin) * h };
     },
     renderMarker(ctx, w, h, toSX, toSY) {
       const m = this.marker;
@@ -13939,14 +13948,15 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         ctx.fillStyle = fill; ctx.fill();
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
       };
-      dot(m.from, 5, m.color);
+      // a start the student moves is a handle like the end
+      dot(m.from, m.fromMoves ? 8 : 5, m.fromMoves ? m.pointColor : m.color);
       dot(m.x, 8, m.pointColor);
       ctx.restore();
     },
     reportMarker() {
       const m = this.marker;
       if (!m || !m.replyTo || !window.parent) return;
-      window.parent.postMessage({ type: m.replyTo, x: Math.round(m.x * 1e6) / 1e6 }, '*');
+      window.parent.postMessage({ type: m.replyTo, x: Math.round(m.x * 1e6) / 1e6, from: Math.round(m.from * 1e6) / 1e6 }, '*');
     },
 
     deactivate() {
@@ -14784,7 +14794,8 @@ setTimeout(() => DataLists.updateAllUI(), 50);
 
     // ── A point that slides along a fixed curve (45-sketch, mode 'marker') ──
     // { expr: "2cos(3(x+pi/4))+1" (Kalc syntax), from, x, snap: 'pi/24' | 0.25,
-    //   color, pointColor, replyTo } → { type: replyTo, x } now and on every move.
+    //   color, pointColor, replyTo, fromMoves } → { type: replyTo, x, from } now and
+    //   on every move. fromMoves: the start is a second handle (steps then from 0).
     'kovalna-marker': function(msg) {
       if (!window._kalcSketch) return;
       if (msg.cancel) { window._kalcSketch.deactivate(); return; }
