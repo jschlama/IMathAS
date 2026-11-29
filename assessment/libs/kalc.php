@@ -33,6 +33,9 @@
 //   color   blue red green purple gold black orange pink teal gray, or #rrggbb
 //   style   solid dashed dotted
 //   latex   true when the expression is LaTeX rather than Kalc syntax
+//   point   "open" or "closed" for a point row "(2,3)": a hollow dot (not on the graph)
+//           or a filled one, 6 px ("size"=>N for another radius, 2-10). With a domain restriction on a curve, "y=x^2 {-1<=x<2}",
+//           that draws a piece with its end dots (continuity, limited domains, piecewise).
 //   editable true: the student may hide, retype, delete or drag this row. By
 //           default an author row is FIXED — listed and drawn, never changed.
 //
@@ -145,6 +148,14 @@ function kalc_add($g, $expr, $opts = array()) {
     if (isset($opts['style'])) {
         $s = strtolower(trim((string) $opts['style']));
         if (in_array($s, array('solid', 'dashed', 'dotted'), true)) { $row['style'] = $s; }
+    }
+    // a point row's dot: "open" (hollow: the point is NOT on the graph) or "closed" (filled)
+    if (isset($opts['point'])) {
+        $p = strtolower(trim((string) $opts['point']));
+        if ($p === 'open') { $row['pointStyle'] = 'open'; }
+        elseif ($p !== 'closed') { echo "kalc_add: point is open or closed, not \"$p\". "; }
+        // a 6 px dot by default, so an endpoint is not read as one of the small key-point rings
+        $row['pointSize'] = isset($opts['size']) ? max(2, min(10, (float) $opts['size'])) : 6;
     }
     $g['rows'][] = $row;
     return $g;

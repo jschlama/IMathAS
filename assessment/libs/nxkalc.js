@@ -466,7 +466,7 @@
     (cfg.rows || []).forEach(function (r) {
       var m = { type: 'kovalna-add', tag: r.tag };
       if (r.latex != null) m.latex = tidyLatex(r.latex); else m.eq = String(r.eq);
-      ['ghost', 'visible', 'color', 'style', 'fixed'].forEach(function (k) { if (r[k] != null) m[k] = r[k]; });
+      ['ghost', 'visible', 'color', 'style', 'fixed', 'pointStyle', 'pointSize'].forEach(function (k) { if (r[k] != null) m[k] = r[k]; });
       calc._post(m);
     });
 
