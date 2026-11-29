@@ -34,7 +34,7 @@
   'use strict';
   if (window.NXKalc) return;
 
-  var KALC_VERSION = '110';
+  var KALC_VERSION = '111';
 
   // Where the Kalc lives: this file's own server. nx's question pages load
   // engine scripts by full address and set window.staticroot to the engine.
@@ -307,7 +307,9 @@
       if ([x[0], x[1], y[0], y[1]].some(function (n) { return !isFinite(n); })) return;
       bounds = { xmin: x[0], xmax: x[1], ymin: y[0], ymax: y[1] };
       // Desmos keeps the author's box as given (no equal units).
-      post({ type: 'kovalna-window', x: x, y: y, aspect: 'free' });
+      var wm = { type: 'kovalna-window', x: x, y: y, aspect: 'free' };
+      if (b.xstep) wm.step = { x: String(b.xstep) };
+      post(wm);
     }
 
     this.setState = function (state) {
@@ -452,7 +454,7 @@
     elt.style.height = (cfg.height || 400) + 'px';
     var calc = new Calculator(elt, { expressions: !!cfg.input, lockViewport: !!cfg.lock }, 'graphing');
     var w = cfg.window || [-10, 10, -10, 10];
-    var win = { xmin: w[0], xmax: w[1], ymin: w[2], ymax: w[3] };
+    var win = { xmin: w[0], xmax: w[1], ymin: w[2], ymax: w[3], xstep: cfg.xstep || null };
     calc._post({ type: 'kovalna-clear' });
     calc._setWindow(win);
     (cfg.rows || []).forEach(function (r) {
@@ -495,6 +497,25 @@
             setAnswer(sk.eq, null, eq);
           }
         }
+      });
+    }
+
+    // A marker (kalc_marker): a point the student slides along a curve; its x
+    // goes to its answer part as it moves. The Kalc answers once at the start
+    // too; that echo of the start is not written, so an untouched question
+    // stays unanswered.
+    if (cfg.marker) {
+      var mk = cfg.marker, mkType = cfg.el + ':marker', mkMoved = false;
+      var mm = { type: 'kovalna-marker', expr: mk.expr, from: mk.from, x: mk.x, replyTo: mkType };
+      ['snap', 'color', 'pointColor'].forEach(function (k) { if (mk[k] != null) mm[k] = mk[k]; });
+      calc._post(mm);
+      window.addEventListener('message', function (ev) {
+        if (ev.source !== calc._kalcFrame.contentWindow || !ev.data || ev.data.type !== mkType) return;
+        var x = Number(ev.data.x);
+        if (!isFinite(x) || mk.qn == null) return;
+        if (!mkMoved && Math.abs(x - mk.x) < 1e-9) return;
+        mkMoved = true;
+        setAnswer(mk.qn, null, String(x));
       });
     }
 
