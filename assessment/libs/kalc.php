@@ -20,6 +20,7 @@
 //           an expression in x graphs without "y =") / false: a graph to read
 //   height  pixels of graph (default 400)
 //   lock    true: no pan or zoom
+//   xstep   the x axis's tick step: "pi", "pi/2", 0.5 … (default automatic)
 //   suffix  for a second graph in one question: kalc_graph($thisq, [..., "suffix"=>"b"])
 //
 // kalc_add(g, expression, options) — an author row, in the Kalc's own syntax
@@ -57,23 +58,26 @@
 
 global $allowedmacros;
 array_push($allowedmacros, 'kalc_graph', 'kalc_add', 'kalc_state', 'kalc_bind', 'kalc_sketch', 'kalc_render',
-    'kalc_read', 'kalc_rows', 'kalc_matches', 'kalc_pi');
+    'kalc_read', 'kalc_rows', 'kalc_matches', 'kalc_pi', 'kalc_marker', 'kalc_calc');
 
 // kalc_pi(x) — x as a multiple of pi, written for display in backticks:
 //   kalc_pi(3*pi/2) = "(3pi)/2", kalc_pi(pi) = "pi", kalc_pi(-pi/4) = "-pi/4",
-//   kalc_pi(4*pi) = "4pi". Denominators up to 48, so a value the sketch rounded
-//   to 6 places still reads as its fraction. Anything else comes back as the
-//   number, rounded to 4 places (kalc_pi(2.5) = "2.5"); a blank stays blank.
+//   kalc_pi(4*pi) = "4pi", kalc_pi(20*pi/37) = "(20pi)/37". The smallest
+//   denominator up to 100 that fits to 1e-5, so a value the sketch rounded to 6
+//   places still reads as its fraction. Anything else comes back as the number,
+//   rounded to 4 places (kalc_pi(2.5) = "2.5"); a blank stays blank.
 function kalc_pi($x) {
     if ($x === '' || $x === null || !is_numeric($x)) { return ''; }
     $x = (float) $x;
-    $k = round($x / M_PI * 48);
-    if (abs($x / M_PI * 48 - $k) > 1e-3) { return (string) round($x, 4); }
-    if ($k == 0) { return '0'; }
-    $sign = $k < 0 ? '-' : '';
-    $n = (int) abs($k); $d = 48;
-    $a = $n; $b = $d; while ($b) { $t = $a % $b; $a = $b; $b = $t; }
-    $n /= $a; $d /= $a;
+    $r = $x / M_PI;
+    if (abs($r) < 1e-9) { return '0'; }
+    $n = 0; $d = 0;
+    for ($q = 1; $q <= 100; $q++) {
+        if (abs($r * $q - round($r * $q)) < 1e-5 * $q) { $n = (int) round($r * $q); $d = $q; break; }
+    }
+    if ($d == 0) { return (string) round($x, 4); }
+    $sign = $n < 0 ? '-' : '';
+    $n = abs($n);
     $top = ($n == 1 ? '' : $n) . 'pi';
     if ($d == 1) { return $sign . $top; }
     return $sign . ($n == 1 ? 'pi/' . $d : '(' . $top . ')/' . $d);
@@ -103,6 +107,7 @@ function kalc_graph($thisq, $opts = array()) {
         'input' => isset($opts['input']) ? _kalc_bool($opts['input']) : false,
         'height' => isset($opts['height']) ? max(160, min(1200, (int) $opts['height'])) : 400,
         'lock' => isset($opts['lock']) ? _kalc_bool($opts['lock']) : false,
+        'xstep' => isset($opts['xstep']) ? (string) $opts['xstep'] : null,
         'rows' => array(),
     );
 }
@@ -217,21 +222,60 @@ function kalc_sketch($g, $shape, $opts = array()) {
     return $g;
 }
 
+// kalc_marker(g, expression, options) — a point that slides ALONG a curve.
+//   The student drags it; the curve is highlighted from `from` to the point,
+//   and the point's x goes to an answer part as it moves ("move the point so
+//   the red part is one period"). Draw the curve itself with kalc_add.
+//   expression  the curve, in the Kalc's syntax: "2cos(3(x+pi/4))+1"
+//   from    x where the highlight starts (a fixed dot is drawn there)
+//   part    the answer part the point's x goes to
+//   start   x the point starts at (the student's kept answer, else your start)
+//   snap    the x step it moves in: 0.25, "pi/12", … (counted from `from`)
+//   color   the highlight (default red); pointcolor the point (default purple)
+function kalc_marker($g, $expr, $opts = array()) {
+    if (!is_array($g) || empty($g['kalc'])) { echo 'kalc_marker: pass the graph from kalc_graph. '; return $g; }
+    if (!is_array($opts)) { $opts = array(); }
+    $from = isset($opts['from']) && is_numeric($opts['from']) ? (float) $opts['from'] : 0.0;
+    $mk = array('expr' => (string) $expr, 'from' => $from);
+    $mk['x'] = isset($opts['start']) && is_numeric($opts['start']) ? (float) $opts['start'] : $from;
+    if (isset($opts['part'])) { $mk['qn'] = _kalc_qnid($g['thisq'], $opts['part']); }
+    if (isset($opts['snap'])) { $mk['snap'] = (string) $opts['snap']; }
+    if (isset($opts['color'])) { $mk['color'] = (string) $opts['color']; }
+    if (isset($opts['pointcolor'])) { $mk['pointColor'] = (string) $opts['pointcolor']; }
+    $g['marker'] = $mk;
+    return $g;
+}
+
 function kalc_render($g) {
     if (!is_array($g) || empty($g['kalc'])) { echo 'kalc_render: pass the graph from kalc_graph. '; return ''; }
     $cfg = array(
         'el' => $g['id'], 'window' => $g['window'], 'input' => $g['input'], 'height' => $g['height'],
         'lock' => $g['lock'], 'rows' => $g['rows'],
     );
+    if (!empty($g['xstep'])) { $cfg['xstep'] = $g['xstep']; }
     if (isset($g['state'])) { $cfg['state'] = $g['state']; }
     if (isset($g['bind'])) { $cfg['bind'] = $g['bind']; }
     if (isset($g['sketch'])) { $cfg['sketch'] = $g['sketch']; }
+    if (isset($g['marker'])) { $cfg['marker'] = $g['marker']; }
     // JSON_HEX_*: nothing in an expression can close the script block.
     $json = json_encode($cfg, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
     $src = $GLOBALS['staticroot'] . '/assessment/libs/nxkalc.js';
     return '<div id="' . $g['id'] . '" class="nx-kalc" style="width:100%;max-width:820px;"></div>'
         . '<script type="text/javascript" src="' . $src . '"></script>'
         . '<script type="text/javascript">NXKalc.mount(' . $json . ');</script>';
+}
+
+// kalc_calc(thisq, options) — the Kalc's calculator beside the question, for
+//   the student's working (nothing it holds is graded). Put the result in the
+//   question text.  height  pixels (default 300); suffix  for a second one.
+function kalc_calc($thisq, $opts = array()) {
+    if (!is_array($opts)) { $opts = array(); }
+    $h = isset($opts['height']) ? max(160, min(900, (int) $opts['height'])) : 300;
+    $id = 'kalccalc' . (int) $thisq . (isset($opts['suffix']) ? preg_replace('/[^A-Za-z0-9_]/', '', (string) $opts['suffix']) : '');
+    $src = $GLOBALS['staticroot'] . '/assessment/libs/nxkalc.js';
+    return '<div id="' . $id . '" class="nx-kalc-calc" style="width:100%;max-width:420px;height:' . $h . 'px;"></div>'
+        . '<script type="text/javascript" src="' . $src . '"></script>'
+        . '<script type="text/javascript">NXKalc.ScientificCalculator(document.getElementById("' . $id . '"));</script>';
 }
 
 // ── reading the state back ───────────────────────────────────────────────

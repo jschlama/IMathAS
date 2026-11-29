@@ -13381,7 +13381,7 @@ setTimeout(() => DataLists.updateAllUI(), 50);
 
     // ─── Handle click on canvas ───
     handleClick(mx, my, w, h) {
-      if (this.locked) return;
+      if (this.locked || this.mode === 'marker') return;
       const raw = this.screenToMath(mx, my, w, h);
       const pt = { x: this.snap(raw.x, 'x'), y: this.snap(raw.y, 'y') };
 
@@ -13411,6 +13411,11 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     // ─── Start dragging a point ───
     startDrag(mx, my, w, h) {
       if (this.locked) return false;
+      if (this.mode === 'marker') {
+        const p = this._markerScreen(w, h);
+        if (p && Math.hypot(p.x - mx, p.y - my) < SNAP_RADIUS + 4) { this._dragging = 'marker'; return true; }
+        return false;
+      }
       // Check each point
       for (let i = 0; i < this.points.length; i++) {
         const xRange = Graph.xMax - Graph.xMin, yRange = Graph.yMax - Graph.yMin;
@@ -13437,6 +13442,12 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     // ─── Drag point ───
     onDrag(mx, my, w, h) {
       if (this._dragging === null || this.locked) return;
+      if (this._dragging === 'marker') {
+        const m = this.marker, x = this.screenToMath(mx, my, w, h).x;
+        const nx = m.step ? Math.round((x - m.from) / m.step) * m.step + m.from : x;
+        if (nx !== m.x) { m.x = nx; Graph.render(); this.reportMarker(); }
+        return;
+      }
       const raw = this.screenToMath(mx, my, w, h);
       const pt = { x: this.snap(raw.x, 'x'), y: this.snap(raw.y, 'y') };
       if (this._dragging === 'handle') {
@@ -13510,6 +13521,7 @@ setTimeout(() => DataLists.updateAllUI(), 50);
 
     // ─── Render sketch overlay on canvas ───
     renderOverlay(ctx, w, h, toSX, toSY, fromSX, fromSY) {
+      if (this.mode === 'marker') return this.renderMarker(ctx, w, h, toSX, toSY);
       const fit = this.computeFit();
       const drawColor = this.feedbackColor || this.color;
 
@@ -13800,6 +13812,8 @@ setTimeout(() => DataLists.updateAllUI(), 50);
 
     // ─── Activate sketch mode ───
     activate(config) {
+      this.mode = 'sketch';
+      this.marker = null;
       this.active = true;
       this.shape = config.shape || 'line';
       this.points = [];
@@ -13857,7 +13871,87 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     },
 
     // ─── Deactivate ───
+    // ─── Curve marker (kovalna-marker): a point that slides ALONG a fixed
+    // curve. The page draws the curve as an author row; the marker keeps its
+    // x on the snap grid counted from `from`, its y on the curve, highlights
+    // the curve between `from` and itself, and reports its x as it moves —
+    // "move the point so the red part is one period". Rides the sketch's
+    // click / drag / render hooks as mode 'marker'.
+    activateMarker(cfg) {
+      this.removeUI();
+      let fn = null;
+      try { fn = Graph.compile(String(cfg.expr || '')); } catch (e) { fn = null; }
+      if (!fn) return false;
+      const from = Number(cfg.from) || 0;
+      const x = Number(cfg.x);
+      this.mode = 'marker';
+      this.active = true;
+      this.points = []; this.handle = null; this._dragging = null;
+      this.marker = {
+        fn, from,
+        x: Number.isFinite(x) ? x : from,
+        step: (parseStep(cfg.snap) || {}).value || 0,
+        color: resolveSketchColor(cfg.color) || cfg.color || '#dc2626',
+        pointColor: resolveSketchColor(cfg.pointColor) || cfg.pointColor || '#7c3aed',
+        replyTo: cfg.replyTo || null,
+      };
+      this.hideTrace = true;
+      Graph.render();
+      this.reportMarker();
+      return true;
+    },
+    _markerScreen(w, h) {
+      const m = this.marker;
+      if (!m) return null;
+      let y = NaN;
+      try { y = m.fn(m.x); } catch (e) {}
+      if (!isFinite(y)) return null;
+      return { x: (m.x - Graph.xMin) / (Graph.xMax - Graph.xMin) * w, y: (Graph.yMax - y) / (Graph.yMax - Graph.yMin) * h };
+    },
+    renderMarker(ctx, w, h, toSX, toSY) {
+      const m = this.marker;
+      if (!m) return;
+      const lo = Math.min(m.from, m.x), hi = Math.max(m.from, m.x);
+      ctx.save();
+      // the highlighted stretch of the curve
+      if (hi > lo) {
+        ctx.strokeStyle = m.color; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        const n = Math.max(40, Math.ceil((toSX(hi) - toSX(lo)) / 2));
+        let started = false;
+        for (let i = 0; i <= n; i++) {
+          const x = lo + (hi - lo) * i / n;
+          let y = NaN;
+          try { y = m.fn(x); } catch (e) {}
+          if (!isFinite(y)) { started = false; continue; }
+          if (!started) { ctx.moveTo(toSX(x), toSY(y)); started = true; } else ctx.lineTo(toSX(x), toSY(y));
+        }
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      // the fixed start, then the point the student moves
+      const dot = (x, r, fill) => {
+        let y = NaN;
+        try { y = m.fn(x); } catch (e) {}
+        if (!isFinite(y)) return;
+        ctx.beginPath(); ctx.arc(toSX(x), toSY(y), r, 0, Math.PI * 2);
+        ctx.fillStyle = fill; ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+      };
+      dot(m.from, 5, m.color);
+      dot(m.x, 8, m.pointColor);
+      ctx.restore();
+    },
+    reportMarker() {
+      const m = this.marker;
+      if (!m || !m.replyTo || !window.parent) return;
+      window.parent.postMessage({ type: m.replyTo, x: Math.round(m.x * 1e6) / 1e6 }, '*');
+    },
+
     deactivate() {
+      this.mode = null;
+      this.marker = null;
       this.active = false;
       this.points = [];
       this.handle = null;
@@ -14686,6 +14780,15 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         btn.onclick = () => { vizEl.innerHTML = ''; vizEl.className = 'calc-expr-viz'; };
         vizEl.appendChild(btn);
       }
+    },
+
+    // ── A point that slides along a fixed curve (45-sketch, mode 'marker') ──
+    // { expr: "2cos(3(x+pi/4))+1" (Kalc syntax), from, x, snap: 'pi/24' | 0.25,
+    //   color, pointColor, replyTo } → { type: replyTo, x } now and on every move.
+    'kovalna-marker': function(msg) {
+      if (!window._kalcSketch) return;
+      if (msg.cancel) { window._kalcSketch.deactivate(); return; }
+      window._kalcSketch.activateMarker(msg);
     },
 
     // ── Enter interactive sketch mode ──
