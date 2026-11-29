@@ -8,6 +8,7 @@
 //   $g = kalc_add($g, "$target", ["hidden"=>true])          // an author row
 //   $g = kalc_state($g, $stuanswers, $thisq, 1)             // part 1 keeps the graph
 //   $g = kalc_bind($g, $thisq, 0)                           // the student's row -> part 0
+//   (or, ONE input: "input"=>false and kalc_follow($g, $thisq, 0) — the graph draws the box, live)
 //   $gr = kalc_render($g)                                   // put $gr in the question text
 //
 //   $st = kalc_read($stuanswers, $thisq, 1)                 // what the student drew
@@ -50,6 +51,14 @@
 //   answer part as they type (a leading "y =" dropped), so the box is graded
 //   as usual. part = -1 on a single-part question.
 //
+// kalc_follow(g, $thisq, part) — ONE input: the graph draws what the student
+//   types in that answer box, live (every edit, the keypad, and a saved answer
+//   on review). Use it with "input"=>false, so the answer box is the only
+//   place to type: nothing to keep in step, and the box is graded as usual.
+//   An expression in x is drawn as y = it; "y = ..." and other equations as
+//   written. part = -1 on a single-part question. (kalc_bind is the reverse:
+//   the graph's own input copied INTO the box.)
+//
 // kalc_read($stuanswers, $thisq, part) — the state part, read back:
 //   ["rows" => [["expr"=>"y=(x+4)*(x-2)^2", "latex"=>"...", "visible"=>true], ...],
 //    "window" => [xmin, xmax, ymin, ymax]]   (empty rows before anything is typed)
@@ -59,7 +68,7 @@
 //   [xmin, xmax] (default the window) where both are defined.
 
 global $allowedmacros;
-array_push($allowedmacros, 'kalc_graph', 'kalc_add', 'kalc_state', 'kalc_bind', 'kalc_sketch', 'kalc_render',
+array_push($allowedmacros, 'kalc_graph', 'kalc_add', 'kalc_state', 'kalc_bind', 'kalc_follow', 'kalc_sketch', 'kalc_render',
     'kalc_read', 'kalc_rows', 'kalc_matches', 'kalc_pi', 'kalc_marker', 'kalc_calc');
 
 // kalc_pi(x) — x as a multiple of pi, written for display in backticks:
@@ -151,6 +160,12 @@ function kalc_state($g, $stuanswers, $thisq, $part) {
 function kalc_bind($g, $thisq, $part) {
     if (!is_array($g) || empty($g['kalc'])) { echo 'kalc_bind: pass the graph from kalc_graph. '; return $g; }
     $g['bind'] = array('qn' => _kalc_qnid($thisq, $part));
+    return $g;
+}
+
+function kalc_follow($g, $thisq, $part) {
+    if (!is_array($g) || empty($g['kalc'])) { echo 'kalc_follow: pass the graph from kalc_graph. '; return $g; }
+    $g['follow'] = array('qn' => _kalc_qnid($thisq, $part));
     return $g;
 }
 
@@ -262,6 +277,7 @@ function kalc_render($g) {
     if (isset($g['keypoints']) && !$g['keypoints']) { $cfg['keypoints'] = false; }
     if (isset($g['state'])) { $cfg['state'] = $g['state']; }
     if (isset($g['bind'])) { $cfg['bind'] = $g['bind']; }
+    if (isset($g['follow'])) { $cfg['follow'] = $g['follow']; }
     if (isset($g['sketch'])) { $cfg['sketch'] = $g['sketch']; }
     if (isset($g['marker'])) { $cfg['marker'] = $g['marker']; }
     // JSON_HEX_*: nothing in an expression can close the script block.

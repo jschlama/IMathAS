@@ -444,6 +444,7 @@
    *   rows: [{ tag:'kq:N', eq | latex, ghost?, visible?, color?, style? }]
    *   state: { qn, saved }   the answer box that keeps the student's rows
    *   bind:  { qn }          the answer box the student's latest row goes to
+   *   follow: { qn }         the answer box the graph DRAWS, live (one input)
    * The author's rows come from cfg every time; only the student's rows (and
    * the window) are kept in, and restored from, the state box.
    */
@@ -521,6 +522,55 @@
         if (mk.qn != null) setAnswer(mk.qn, null, String(x));
         if (mk.fromQn != null && isFinite(from)) setAnswer(mk.fromQn, null, String(from));
       });
+    }
+
+    // follow: draw what the student types in an answer box, as they type. The
+    // box is the one input (kalc_graph "input"=>false), so nothing has to be
+    // kept in step: the graph only ever reads the box. Its value is IMathAS's
+    // text form of the answer (the MathQuill field writes it on every edit);
+    // read on the field's own events and on a light poll, which also catches
+    // the on-screen keypad, a paste, and a saved answer on review.
+    if (cfg.follow && cfg.follow.qn != null) {
+      var fqn = cfg.follow.qn, shown = null, wait = null;
+      // Half-typed: a bracket still open, or ending on an operator. Drawn as it
+      // stands, it would flash an "Invalid" note at every keystroke.
+      var unfinished = function (v) {
+        var depth = 0;
+        for (var i = 0; i < v.length; i++) {
+          var ch = v.charAt(i);
+          if (ch === '(' || ch === '[') depth++;
+          else if (ch === ')' || ch === ']') { depth--; if (depth < 0) return true; }
+        }
+        return depth !== 0 || /[-+*\/^=<>(,]\s*$/.test(v) || /\(\s*\)/.test(v);
+      };
+      var drawNow = function () {
+        var box = document.getElementById('qn' + fqn);
+        if (!box) return;
+        var v = String(box.value || '').trim();
+        if (v === shown || (v && unfinished(v))) return;
+        shown = v;
+        if (!v) { calc._post({ type: 'kovalna-remove', tag: 'kq:follow' }); return; }
+        // IMathAS writes the box with spaces ("2 sin(x)+1"); the Kalc does not read
+        // a space as multiplication. Spaces beside an operator go; a space left
+        // between two terms is the product it means.
+        var t = v.replace(/\s*([-+*\/^=<>(),\[\]])\s*/g, '$1').replace(/\s+/g, '*');
+        // an expression in x is y = it; an equation (y = ..., x^2+y^2 = 9) as written
+        var eq = /[=<>]/.test(t) ? t : 'y=' + t;
+        // ghost: drawn, not listed (the box already shows the formula)
+        calc._post({ type: 'kovalna-add', tag: 'kq:follow', eq: eq, color: '#6d28d9', ghost: true, fixed: true });
+      };
+      // draw a moment after the typing pauses, not on every key
+      var drawBox = function () { clearTimeout(wait); wait = setTimeout(drawNow, 250); };
+      ['keyup', 'input', 'change', 'click'].forEach(function (t) {
+        document.addEventListener(t, function (ev) {
+          var id = ev.target && (ev.target.id || (ev.target.closest && ev.target.closest('[id^="mqinput-qn"]') || {}).id) || '';
+          if (id === 'qn' + fqn || id === 'mqinput-qn' + fqn || /keyboard|mq/i.test(String(ev.target && ev.target.className || ''))) {
+            setTimeout(drawBox, 30);
+          }
+        }, true);
+      });
+      setInterval(drawBox, 300);
+      setTimeout(drawBox, 400);
     }
 
     var stateQn = cfg.state && cfg.state.qn;
