@@ -34,7 +34,7 @@
   'use strict';
   if (window.NXKalc) return;
 
-  var KALC_VERSION = '112';
+  var KALC_VERSION = '115';
 
   // Where the Kalc lives: this file's own server. nx's question pages load
   // engine scripts by full address and set window.staticroot to the engine.
@@ -99,6 +99,9 @@
     // A question's graph: a firmer grid, axes and tick labels than the
     // calculator's own light look, which read as washed out on a question page.
     if (kind !== 'calc') q.push('bold=1');
+    // A question's graph sits in a page: a plain scroll over it scrolls the page
+    // (a two-finger trackpad drag zoomed it wildly); a pinch or ctrl + scroll zooms.
+    if (kind !== 'calc') q.push('scrollPage=1');
     frame.src = ROOT + '/kalc/index.html?' + q.join('&');
     frame.title = 'Graphing calculator';
     frame.setAttribute('allow', 'fullscreen');

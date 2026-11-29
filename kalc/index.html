@@ -3924,7 +3924,7 @@ const ExprEngine = {
       const yMin = Math.min(...ys), yMax = Math.max(...ys);
       const xPad = Math.max((xMax - xMin) * 0.3, 2);
       const yPad = Math.max((yMax - yMin) * 0.3, 2);
-      if (Graph.expressions.length === 1) {
+      if (Graph.expressions.length === 1 && !Graph._lockedWindow) {   // never over a host window
         Graph.xMin = xMin - xPad; Graph.xMax = xMax + xPad;
         Graph.yMin = yMin - yPad; Graph.yMax = yMax + yPad;
       }
@@ -4128,7 +4128,7 @@ const ExprEngine = {
         if (isFinite(r) && r > maxR) maxR = r;
       } catch(e) {}
     }
-    if (maxR > 0) {
+    if (maxR > 0 && !Graph._lockedWindow) {   // never over a host window
       const pad = maxR * 1.2;
       Graph.xMin = -pad; Graph.xMax = pad;
       Graph.yMin = -pad; Graph.yMax = pad;
@@ -4180,7 +4180,7 @@ const ExprEngine = {
         }
       } catch(e) {}
     }
-    if (isFinite(xMin)) {
+    if (isFinite(xMin) && !Graph._lockedWindow) {   // never over a host window
       const xPad = Math.max((xMax-xMin)*0.2, 1), yPad = Math.max((yMax-yMin)*0.2, 1);
       Graph.xMin = xMin-xPad; Graph.xMax = xMax+xPad;
       Graph.yMin = yMin-yPad; Graph.yMax = yMax+yPad;
@@ -7763,7 +7763,15 @@ const Graph = {
       // hover state when nothing is held down.
       if (!this._pointers.size && !this._traceSticky) this.onMouseLeave();
     });
-    wrap.addEventListener('wheel', (e) => { e.preventDefault(); this.onWheel(e); }, { passive: false });
+    wrap.addEventListener('wheel', (e) => {
+      // A graph inside a page (?scrollPage=1, imathas-nx's question graphs):
+      // a plain scroll — a mouse wheel or a two-finger trackpad drag — is the
+      // PAGE's, as on an embedded map, or a student scrolling the question
+      // zoomed the graph instead. Ctrl + scroll and a trackpad pinch (which
+      // the browser sends as a ctrl wheel) still zoom; so do the + / − buttons.
+      if (window._kalcScrollPage && !e.ctrlKey && !e.metaKey) { this._scrollZoomHint(); return; }
+      e.preventDefault(); this.onWheel(e);
+    }, { passive: false });
 
     // ─── Keyboard access (T5.3): pan/zoom/trace without a pointer ───
     wrap.tabIndex = 0;
@@ -8689,7 +8697,10 @@ const Graph = {
             } catch(e) {}
           }
         }
-        if (found && isFinite(cxMin)) {
+        // Not over a HOST window (kovalna-window, imathas-nx's question graphs):
+        // the page chose what the student sees, and a conic re-fitted itself to
+        // ±50 over it, drawn small (an ellipse in a corner of the slot).
+        if (found && isFinite(cxMin) && !this._lockedWindow) {
           const pad = Math.max((cxMax - cxMin), (cyMax - cyMin), 2) * 0.3;
           this.xMin = cxMin - pad; this.xMax = cxMax + pad;
           this.yMin = cyMin - pad; this.yMax = cyMax + pad;
@@ -9813,6 +9824,45 @@ const Graph = {
     return extrema;
   },
 
+  // ─── Find a curve's endpoints inside [xMin, xMax] ───
+  // An endpoint is where the function changes between defined and undefined
+  // (sqrt, a log's argument going negative, a {restriction}), found on a
+  // 500-sample scan and narrowed by bisection to the DEFINED side. Only a
+  // FINITE end counts: ln(x) at 0 falls away to -oo (an asymptote, not an
+  // endpoint), and so does anything whose value runs away as it closes in.
+  findEndpoints(fn, xMin, xMax, steps) {
+    steps = steps || 500;
+    const out = [];
+    const dx = (xMax - xMin) / steps;
+    const val = x => { try { const y = fn(x); return isFinite(y) ? y : NaN; } catch (e) { return NaN; } };
+    let prev = val(xMin);
+    for (let i = 1; i <= steps; i++) {
+      const x = xMin + i * dx;
+      const cur = val(x);
+      if (isFinite(prev) !== isFinite(cur)) {
+        let a = x - dx, b = x;              // a and b straddle the edge
+        const aDef = isFinite(prev);
+        for (let j = 0; j < 60; j++) {
+          const m = (a + b) / 2;
+          if (isFinite(val(m)) === aDef) a = m; else b = m;
+        }
+        const ex = aDef ? a : b;            // the defined side
+        const ey = val(ex);
+        // finite AND settled: the value one scan step inward is close by
+        const inward = val(aDef ? ex - dx : ex + dx);
+        if (isFinite(ey) && isFinite(inward) && Math.abs(ey - inward) < Math.max(1, Math.abs(ey)) * 4) {
+          // a bisected edge is good to ~1e-15 of the window: print it clean
+          const snap = v => { const r = Math.round(v * 1e6) / 1e6; return Math.abs(r - v) < 1e-9 * (xMax - xMin) ? r : v; };
+          const sx = snap(ex), sy = val(sx);
+          if (isFinite(sy)) out.push({ x: sx, y: snap(sy) });
+          else out.push({ x: ex, y: ey });   // the clean x fell on the undefined side
+        }
+      }
+      prev = cur;
+    }
+    return out;
+  },
+
   // ─── Find intersections between two functions ───
   findIntersections(fn1, fn2, xMin, xMax) {
     // Coincident curves (identical, or overlapping across most of the
@@ -9898,6 +9948,16 @@ const Graph = {
           const typeLabel = pt.type === 'max' ? 'max' : 'min';
           this._keyPoints.push({ x: pt.x, y: pt.y, sx, sy, label: `${typeLabel} (${fp(pt.x)}, ${fp(pt.y)})`, color: expr.color, type: pt.type, exprId: expr.id });
         }
+      });
+      // Endpoints: where the curve starts or stops inside the window — the
+      // start of sqrt(x - 2) + 1 at (2, 1), a restricted domain's ends. Read
+      // like the intercepts: labelled and clickable.
+      this.findEndpoints(expr.fn, this.xMin, this.xMax).forEach(pt => {
+        if (onFilledEndpoint(pt.x)) return;
+        if (pt.y < this.yMin - 1e-9 * yRange || pt.y > this.yMax + 1e-9 * yRange) return;
+        const near = this._keyPoints.some(k => k.exprId === expr.id && Math.abs(k.x - pt.x) < xRange * 2e-3 && Math.abs(k.y - pt.y) < yRange * 2e-3);
+        if (near) return;   // already an intercept or an extremum there
+        this._keyPoints.push({ x: pt.x, y: pt.y, sx: toSX(pt.x), sy: toSY(pt.y), label: `endpoint (${fp(pt.x)}, ${fp(pt.y)})`, color: expr.color, type: 'endpoint', exprId: expr.id });
       });
     });
 
@@ -10049,6 +10109,7 @@ const Graph = {
     const mx = e.clientX - rect.left, my = e.clientY - rect.top;
     if (this._imageAt && this._imageAt(mx, my, rect.width, rect.height)) return false;
     if (this._scatterPointAt && this._scatterPointAt(mx, my)) return false;
+    this._traceLastX = null;             // a new gesture finds its curve afresh
     const hit = this.traceAt(mx, my, { radius: 36, touch: true });
     if (!hit) return false;              // traceAt hid any sticky readout
     this._stopMotion();
@@ -10112,26 +10173,52 @@ const Graph = {
       }
 
       if (!expr.fn) return;
-      try {
-        const y = expr.fn(gx);
-        if (!isFinite(y)) return;
-        const sy = toSY(y);
-        const dist = Math.abs(sy - my);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestExpr = expr;
-          bestY = y;
-          bestSY = sy;
-          expr._traceR = null;
-        }
-      } catch(e) {}
+      // The point of the curve NEAREST the pointer on screen, searched within
+      // ±8% of the window's width (KalcGraph's trace, 126b5e0aa). Reading only
+      // f(pointer x) made a steep stretch untraceable: a pointer a hair to the
+      // side is hundreds of pixels off the curve there, so the trace dropped
+      // out or jumped. A locked gesture searches around the LAST traced point,
+      // so it follows one branch and never hops across an asymptote.
+      const val = x => { try { const v = expr.fn(x); return isFinite(v) ? v : NaN; } catch (e) { return NaN; } };
+      const half = 0.08 * xRange;
+      const center = (lock && this._traceLastExpr === expr && this._traceLastX != null) ? this._traceLastX : gx;
+      const dpx = x => { const v = val(x); return isFinite(v) ? Math.hypot(toSX(x) - mx, toSY(v) - my) : Infinity; };
+      const N = 64;
+      let bx = null, bd = Infinity;
+      for (let i = 0; i <= N; i++) {
+        const x = center - half + (2 * half) * i / N;
+        const d = dpx(x);
+        if (d < bd) { bd = d; bx = x; }
+      }
+      if (bx == null) return;
+      // refine between the neighbouring samples (ternary search on distance)
+      let lo = bx - 2 * half / N, hi = bx + 2 * half / N;
+      for (let k = 0; k < 24; k++) {
+        const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+        if (dpx(m1) < dpx(m2)) hi = m2; else lo = m1;
+      }
+      const rx = (lo + hi) / 2;
+      if (dpx(rx) < bd) { bd = dpx(rx); bx = rx; }
+      if (bd < bestDist) {
+        bestDist = bd;
+        bestExpr = expr;
+        bestY = val(bx);
+        bestSY = toSY(bestY);
+        expr._traceR = null;
+        expr._traceX = bx;
+      }
     });
+    if (bestExpr && bestExpr._traceR == null && bestExpr._traceX != null) {
+      this._traceLastX = bestExpr._traceX;
+      this._traceLastExpr = bestExpr;
+    }
 
     const _hovId = bestExpr ? bestExpr.id : null;
     if (_hovId !== this._hoverExprId) { this._hoverExprId = _hovId; this.scheduleRender(); }
     if (bestExpr && this.traceDot && this.traceLabel && !(window._kalcSketch && window._kalcSketch.hideTrace)) {
       const isPolar = bestExpr.polar && bestExpr._traceR != null;
-      const sx = isPolar ? bestExpr._traceSX : mx;
+      const fx = isPolar ? null : bestExpr._traceX;   // the traced point's x (not the pointer's)
+      const sx = isPolar ? bestExpr._traceSX : toSX(fx);
       const dotSY = isPolar ? toSY(bestExpr._traceR * Math.sin(bestExpr._traceTheta)) : bestSY;
       this.traceDot.style.display = 'block';
       this.traceDot.style.left = sx + 'px';
@@ -10143,7 +10230,7 @@ const Graph = {
       if (isPolar) {
         this.traceLabel.textContent = `r=${this.fmtPi(bestExpr._traceR, 3)}, \u03B8=${this.fmtPi(bestExpr._traceTheta, 3)}`;
       } else {
-        this.traceLabel.textContent = `(${this.fmtPi(gx, 3)}, ${this.fmtPi(bestY, 3)})`;
+        this.traceLabel.textContent = `(${this.fmtPi(fx, 3)}, ${this.fmtPi(bestY, 3)})`;
       }
       this.traceLabel.style.color = bestExpr.color;
       this.traceLabel.classList.toggle('touch', !!(opts && opts.touch));
@@ -11240,8 +11327,12 @@ const Graph = {
   },
 
   fmtTick(v) {
-    if (Math.abs(v) >= 1000 || (Math.abs(v) < 0.01 && v !== 0)) return v.toExponential(0);
+    // Whole numbers below a million print as they are (1200, -400): toExponential(0)
+    // printed 1000 and 1200 both as "1e+3". Beyond, and below 0.01, one decimal of
+    // mantissa ("1.2e+6").
+    if (Math.abs(v) >= 1e6 || (Math.abs(v) < 0.01 && v !== 0)) return v.toExponential(1).replace('.0e', 'e');
     if (Number.isInteger(v)) return String(v);
+    if (Math.abs(v) >= 1000) return String(Math.round(v));
     return v.toFixed(Math.abs(v) < 1 ? 2 : 1);
   },
 
@@ -11906,12 +11997,42 @@ const Graph = {
     this.hideTrace();
   },
 
+  // A page-scroll graph tells the student, once in a while, how to zoom it.
+  _scrollZoomHint() {
+    if (window._kalcFrozen && window._kalcFrozen.zoom) return;
+    const now = Date.now();
+    if (this._hintAt && now - this._hintAt < 6000) return;
+    this._hintAt = now;
+    const wrap = this.canvas && this.canvas.parentElement;
+    if (!wrap) return;
+    let tip = wrap.querySelector('.kalc-zoom-hint');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.className = 'kalc-zoom-hint';
+      tip.style.cssText = 'position:absolute;left:50%;top:12px;transform:translateX(-50%);background:rgba(17,24,39,.82);color:#fff;font:600 13px system-ui,sans-serif;padding:6px 12px;border-radius:8px;pointer-events:none;z-index:20;transition:opacity .3s;';
+      tip.textContent = 'Pinch, or Ctrl + scroll, to zoom';
+      wrap.appendChild(tip);
+    }
+    tip.style.opacity = '1';
+    clearTimeout(this._hintTimer);
+    this._hintTimer = setTimeout(() => { tip.style.opacity = '0'; }, 1600);
+  },
+
   onWheel(e) {
     if (window._kalcFrozen && window._kalcFrozen.zoom) return;
     const rect = this.canvas.getBoundingClientRect();
     const mx = (e.clientX - rect.left) / rect.width;
     const my = (e.clientY - rect.top) / rect.height;
-    const factor = e.deltaY > 0 ? 1.15 : 1/1.15;
+    // The zoom follows how FAR the wheel moved, not how many events came. A
+    // mouse notch (~100 px) is the 15% step it always was; a trackpad sends
+    // dozens of tiny events a second and each one was a whole 15% step, so a
+    // two-finger drag zoomed wildly. A pinch arrives as small ctrl-wheel
+    // deltas and gets more gain. Lines and pages are turned into pixels.
+    let dy = Number(e.deltaY) || 0;
+    if (e.deltaMode === 1) dy *= 16; else if (e.deltaMode === 2) dy *= 400;
+    const gain = e.ctrlKey ? 0.01 : 0.0014;
+    const factor = Math.exp(Math.max(-0.5, Math.min(0.5, dy * gain)));
+    if (factor === 1) return;
     // Zoom about the cursor, compounding on the CURRENT TARGET window so
     // rapid wheel ticks stack instead of fighting the easing (T1.2).
     const from = this._targetWin || { xMin: this.xMin, xMax: this.xMax, yMin: this.yMin, yMax: this.yMax };
@@ -13131,6 +13252,11 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         `;
         document.head.appendChild(cStyle);
       }
+
+      // ?scrollPage=1: a graph inside a page (imathas-nx's question graphs).
+      // A plain scroll over it scrolls the page; ctrl + scroll and a pinch
+      // zoom (43-graph's wheel listener reads window._kalcScrollPage).
+      if (params.get('scrollPage') === '1') window._kalcScrollPage = true;
 
       // ─── Question mode: ?question=1 ───
       // A graph a question's student types into (imathas-nx, in place of a
