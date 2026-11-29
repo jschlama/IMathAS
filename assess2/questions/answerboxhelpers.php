@@ -270,6 +270,21 @@ function rawscoretocolor($sc,$aw) {
 	}
 }
 
+// A whole answer that says, in plain words, that there is no answer, read as DNE:
+// "none", "no", "nothing", "n/a", "no solution", "does not exist", "empty set", ∅ ...
+// (case and spacing ignored). Typing DNE felt unnatural; nothing changes on screen.
+// Called by the score parts that take DNE, never by a string part (where "none"
+// can be a real answer). "undefined" is left out: it can mean something else.
+function dnewords($str) {
+    if (!is_string($str)) { return $str; }
+    $w = strtolower(trim(preg_replace('/\s+/u', ' ', $str), " \t\n\r\0\x0B.!"));
+    $w = str_replace(array("\u{2019}", "'"), '', $w);
+    static $words = array('dne', 'none', 'no', 'nothing', 'n/a', 'na', 'no answer', 'no solution', 'no solutions',
+        'no real solution', 'no real solutions', 'does not exist', 'doesnt exist', 'it does not exist',
+        'empty set', 'the empty set', '{}', '{ }', "\u{2205}", "\u{00D8}", "\u{00F8}");
+    return in_array($w, $words, true) ? 'DNE' : $str;
+}
+
 function normalizemathunicode($str) {
     $str = preg_replace('/[\x00-\x09\x0B\x0C\x0E-\x1F\x7F]/', '', $str);
     $str = str_replace(array('‒','–','—','―','−'),'-',$str);

@@ -46,7 +46,7 @@ class ComplexMatrixScorePart implements ScorePart
 
         $givenanslistvals = [];
 
-        $givenans = normalizemathunicode($givenans);
+        $givenans = dnewords(normalizemathunicode($givenans));
 
         $ansformats = array_map('trim',explode(',',$answerformat));
 

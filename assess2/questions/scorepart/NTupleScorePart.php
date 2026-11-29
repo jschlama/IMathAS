@@ -46,7 +46,7 @@ class NTupleScorePart implements ScorePart
           $givenansval = $_POST["qn$qn-val"];
         }
 
-        $givenans = normalizemathunicode($givenans);
+        $givenans = dnewords(normalizemathunicode($givenans));
         $givenans = str_replace(array('(:',':)','<<','>>'), array('<','>','<','>'), $givenans);
         $givenans = trim($givenans," ,");
         $answer = normalizemathunicode($answer);

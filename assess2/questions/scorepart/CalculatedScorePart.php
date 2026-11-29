@@ -51,7 +51,7 @@ class CalculatedScorePart implements ScorePart
         if ($multi) { $qn = ($qn+1)*1000+$partnum; }
         $hasNumVal = !empty($_POST["qn$qn-val"]);
 
-        $givenans = normalizemathunicode($givenans);
+        $givenans = dnewords(normalizemathunicode($givenans));
         $answer = normalizemathunicode($answer);
         if (is_array($answerformat)) {
             $ansformats = array_map('trim',explode(',',$answerformat[0]));
