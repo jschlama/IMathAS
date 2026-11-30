@@ -9975,6 +9975,17 @@ const Graph = {
         });
       }
     }
+
+    // No key point where the page drew a dot of its own (a point row: a
+    // question's open / closed end, a marked point). Its ring sat inside the
+    // page's dot and read as a second, smaller circle — an open endpoint looked
+    // doubled.
+    const dots = this.expressions.filter(o => o.visible && o.scatterData);
+    if (dots.length) {
+      const tx = xRange * 3e-3, ty = yRange * 3e-3;
+      this._keyPoints = this._keyPoints.filter(k => !dots.some(o => o.scatterData.xs.some((px, pi) =>
+        Math.abs(px - k.x) < tx && Math.abs(o.scatterData.ys[pi] - k.y) < ty)));
+    }
   },
 
   // ─── Render key points: all as dots, pinned ones with labels ───
@@ -10919,10 +10930,12 @@ const Graph = {
           const sx = toScreenX(x), sy = toScreenY(ys[i]);
           if (sx >= -10 && sx <= w + 10 && sy >= -10 && sy <= h + 10) {
             ctx.beginPath();
-            ctx.arc(sx, sy, _open ? 4.5 : 4, 0, Math.PI * 2);
+            // _ptSize (kovalna-add pointSize) sets the radius; without it the dots are as they were
+            const _r = expr._ptSize || (_open ? 4.5 : 4);
+            ctx.arc(sx, sy, _r, 0, Math.PI * 2);
             if (_open) {
               ctx.fillStyle = bgColor; ctx.fill();
-              ctx.strokeStyle = expr.color; ctx.lineWidth = 2; ctx.stroke();
+              ctx.strokeStyle = expr.color; ctx.lineWidth = expr._ptSize ? Math.max(2, _r * 0.42) : 2; ctx.stroke();
               ctx.fillStyle = expr.color;
             } else {
               ctx.fill();
@@ -14493,6 +14506,8 @@ setTimeout(() => DataLists.updateAllUI(), 50);
             // Labeled / open-style scatter points (for given-diagram point sets).
             if (msg.labels !== undefined) newEntry._ptLabels = msg.labels;
             if (msg.pointStyle !== undefined) newEntry._ptStyle = msg.pointStyle;
+            // a point's dot radius in px (2-10): a question's endpoint dots, read beside the small key-point rings
+            if (msg.pointSize !== undefined && isFinite(+msg.pointSize)) newEntry._ptSize = Math.max(2, Math.min(10, +msg.pointSize));
             if (msg.connect !== undefined) newEntry._ptConnect = msg.connect;
 
             Graph.updateRows();
