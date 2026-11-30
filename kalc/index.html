@@ -1608,6 +1608,10 @@ math-field::part(virtual-keyboard-toggle) { display: none; }
       .replace(/\\lbrace\s?/g, '\\{')
       .replace(/\\rbrace\s?/g, '\\}')
       .replace(/\\vert\s?/g, '|')
+      // A typed ~ (regression: L2 ~ mL1 + b) serializes as \~, which the
+      // converter knew only as MathQuill's \sim: it reached the engine as
+      // "L2\" and failed as a missing list.
+      .replace(/\\~/g, '\\sim ')
       .replace(/\\!|\\,|\\:|\\;/g, '')
       .replace(/\\mathrm\{([^{}]*)\}/g, '$1');
   }
