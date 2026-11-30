@@ -309,8 +309,11 @@
       var y = [Number(b.bottom != null ? b.bottom : b.ymin), Number(b.top != null ? b.top : b.ymax)];
       if ([x[0], x[1], y[0], y[1]].some(function (n) { return !isFinite(n); })) return;
       bounds = { xmin: x[0], xmax: x[1], ymin: y[0], ymax: y[1] };
-      // Desmos keeps the author's box as given (no equal units).
-      var wm = { type: 'kovalna-window', x: x, y: y, aspect: 'free' };
+      // Desmos keeps the author's box as given (no equal units). A kalc_graph with
+      // "equal" asks for equal units instead (a circle stays round): the Kalc then
+      // widens one range of the box to fit the pane.
+      var wm = { type: 'kovalna-window', x: x, y: y };
+      if (!b.equal) wm.aspect = 'free';
       if (b.xstep) wm.step = { x: String(b.xstep) };
       post(wm);
     }
@@ -460,7 +463,7 @@
     // keypoints false: no key-point dots or labels (only that is frozen)
     if (cfg.keypoints === false) calc._post({ type: 'kovalna-freeze', input: false, pan: !!cfg.lock, zoom: !!cfg.lock, trace: false, keyPoints: true });
     var w = cfg.window || [-10, 10, -10, 10];
-    var win = { xmin: w[0], xmax: w[1], ymin: w[2], ymax: w[3], xstep: cfg.xstep || null };
+    var win = { xmin: w[0], xmax: w[1], ymin: w[2], ymax: w[3], xstep: cfg.xstep || null, equal: !!cfg.equal };
     calc._post({ type: 'kovalna-clear' });
     calc._setWindow(win);
     (cfg.rows || []).forEach(function (r) {

@@ -24,6 +24,9 @@
 //   keypoints  false: no key-point dots or click-to-label on the curves (a dense
 //           curve, or a question about the points themselves)
 //   xstep   the x axis's tick step: "pi", "pi/2", 0.5 … (default automatic)
+//   equal   true: equal units on both axes (a circle stays round, a polar curve true to shape);
+//           the window is widened in one direction to fit the pane. Default false: the
+//           window exactly as given, stretched to the pane.
 //   suffix  for a second graph in one question: kalc_graph($thisq, [..., "suffix"=>"b"])
 //
 // kalc_add(g, expression, options) — an author row, in the Kalc's own syntax
@@ -123,6 +126,7 @@ function kalc_graph($thisq, $opts = array()) {
         'lock' => isset($opts['lock']) ? _kalc_bool($opts['lock']) : false,
         'xstep' => isset($opts['xstep']) ? (string) $opts['xstep'] : null,
         'keypoints' => isset($opts['keypoints']) ? _kalc_bool($opts['keypoints']) : true,
+        'equal' => isset($opts['equal']) ? _kalc_bool($opts['equal']) : false,
         'rows' => array(),
     );
 }
@@ -286,6 +290,7 @@ function kalc_render($g) {
     );
     if (!empty($g['xstep'])) { $cfg['xstep'] = $g['xstep']; }
     if (isset($g['keypoints']) && !$g['keypoints']) { $cfg['keypoints'] = false; }
+    if (!empty($g['equal'])) { $cfg['equal'] = true; }
     if (isset($g['state'])) { $cfg['state'] = $g['state']; }
     if (isset($g['bind'])) { $cfg['bind'] = $g['bind']; }
     if (isset($g['follow'])) { $cfg['follow'] = $g['follow']; }
