@@ -281,7 +281,7 @@ function dnewords($str) {
     $w = str_replace(array("\u{2019}", "'"), '', $w);
     static $words = array('dne', 'none', 'no', 'nothing', 'n/a', 'na', 'no answer', 'no solution', 'no solutions',
         'no real solution', 'no real solutions', 'does not exist', 'doesnt exist', 'it does not exist',
-        'empty set', 'the empty set', '{}', '{ }', "\u{2205}", "\u{00D8}", "\u{00F8}");
+        'undefined', 'not defined', 'its undefined', 'empty set', 'the empty set', '{}', '{ }', "\u{2205}", "\u{00D8}", "\u{00F8}");
     return in_array($w, $words, true) ? 'DNE' : $str;
 }
 
