@@ -11827,12 +11827,13 @@ const Graph = {
   },
 
   onMouseDown(e) {
-    if (window._kalcFrozen && window._kalcFrozen.pan) return;
     const rect = this.canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left, my = e.clientY - rect.top;
     this._imageJustInteracted = false;
 
     // ─── Sketch mode: check if clicking on a sketch point to drag ───
+    // Before the pan freeze: a locked window ("lock" in a question) still
+    // lets the student drag the sketch's, marker's and free points' handles.
     if (window._kalcSketch && window._kalcSketch.active) {
       if (window._kalcSketch.startDrag(mx, my, rect.width, rect.height)) {
         this._sketchDragging = true;
@@ -11840,6 +11841,7 @@ const Graph = {
         return; // don't start pan
       }
     }
+    if (window._kalcFrozen && window._kalcFrozen.pan) return;
 
     // ─── Image overlay: select / drag / resize / delete ───
     const hit = this._imageAt(mx, my, rect.width, rect.height);
@@ -13524,7 +13526,7 @@ setTimeout(() => DataLists.updateAllUI(), 50);
 
     // ─── Handle click on canvas ───
     handleClick(mx, my, w, h) {
-      if (this.locked || this.mode === 'marker') return;
+      if (this.locked || this.mode === 'marker' || this.mode === 'points') return;
       const raw = this.screenToMath(mx, my, w, h);
       const pt = { x: this.snap(raw.x, 'x'), y: this.snap(raw.y, 'y') };
 
@@ -13560,6 +13562,17 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         // fromMoves: the start is a second handle
         const q = this.marker.fromMoves ? this._markerScreen(w, h, this.marker.from) : null;
         if (q && Math.hypot(q.x - mx, q.y - my) < SNAP_RADIUS + 4) { this._dragging = 'markerFrom'; return true; }
+        return false;
+      }
+      if (this.mode === 'points') {
+        // the point drawn on top (the last) is picked up first, so a stack
+        // comes apart one point at a time
+        const f = this.free;
+        for (let i = f.pts.length - 1; i >= 0; i--) {
+          const sx = (f.pts[i].x - Graph.xMin) / (Graph.xMax - Graph.xMin) * w;
+          const sy = (Graph.yMax - f.pts[i].y) / (Graph.yMax - Graph.yMin) * h;
+          if (Math.hypot(sx - mx, sy - my) < Math.max(SNAP_RADIUS, f.size + 6)) { this._dragging = i; Graph.render(); return true; }
+        }
         return false;
       }
       // Check each point
@@ -13598,6 +13611,15 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         if (nx !== m[key]) { m[key] = nx; Graph.render(); this.reportMarker(); }
         return;
       }
+      if (this.mode === 'points') {
+        const f = this.free, p = f.pts[this._dragging];
+        if (!p) return;
+        const raw = this.screenToMath(mx, my, w, h);
+        const nx = freeSnap(raw.x, f.xStep, Graph.xMin, Graph.xMax);
+        const ny = freeSnap(raw.y, f.yStep, Graph.yMin, Graph.yMax);
+        if (nx !== p.x || ny !== p.y) { p.x = nx; p.y = ny; Graph.render(); this.reportPoints(this._dragging); }
+        return;
+      }
       const raw = this.screenToMath(mx, my, w, h);
       const pt = { x: this.snap(raw.x, 'x'), y: this.snap(raw.y, 'y') };
       if (this._dragging === 'handle') {
@@ -13618,7 +13640,9 @@ setTimeout(() => DataLists.updateAllUI(), 50);
 
     // ─── End drag ───
     endDrag() {
+      const wasPoint = this.mode === 'points' && this._dragging !== null;
       this._dragging = null;
+      if (wasPoint) Graph.render(); // the lifted point drops back to its size
     },
 
     // ─── Compute the fit and report to parent ───
@@ -13672,6 +13696,7 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     // ─── Render sketch overlay on canvas ───
     renderOverlay(ctx, w, h, toSX, toSY, fromSX, fromSY) {
       if (this.mode === 'marker') return this.renderMarker(ctx, w, h, toSX, toSY);
+      if (this.mode === 'points') return this.renderPoints(ctx, w, h, toSX, toSY);
       const fit = this.computeFit();
       const drawColor = this.feedbackColor || this.color;
 
@@ -13964,6 +13989,7 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     activate(config) {
       this.mode = 'sketch';
       this.marker = null;
+      this.free = null;
       this.active = true;
       this.shape = config.shape || 'line';
       this.points = [];
@@ -14036,6 +14062,7 @@ setTimeout(() => DataLists.updateAllUI(), 50);
       const x = Number(cfg.x);
       this.mode = 'marker';
       this.active = true;
+      this.free = null;
       this.points = []; this.handle = null; this._dragging = null;
       this.marker = {
         fn, from,
@@ -14102,9 +14129,95 @@ setTimeout(() => DataLists.updateAllUI(), 50);
       window.parent.postMessage({ type: m.replyTo, x: Math.round(m.x * 1e6) / 1e6, from: Math.round(m.from * 1e6) / 1e6 }, '*');
     },
 
+    // ─── Free points (kovalna-points): points the student drags anywhere in
+    // the view, each on its snap grid (steps counted from 0) — "plot five
+    // points on y = x²", "move the point to (3, −2)". Points may start
+    // stacked; the one on top is picked up first and a stack shows how many
+    // it holds. Each move reports the moved point and all of them.
+    activatePoints(cfg) {
+      const pts = [];
+      (Array.isArray(cfg.points) ? cfg.points : []).forEach((p) => {
+        const x = Number(p && p.x), y = Number(p && p.y);
+        if (!isFinite(x) || !isFinite(y)) return;
+        pts.push({
+          x, y,
+          color: p.color ? (resolveSketchColor(p.color) || p.color) : null,
+          label: p.label != null ? String(p.label).slice(0, 3) : '',
+        });
+      });
+      if (!pts.length) return false;
+      this.removeUI();
+      this.mode = 'points';
+      this.active = true;
+      this.marker = null;
+      this.points = []; this.handle = null; this._dragging = null;
+      this.free = {
+        pts,
+        xStep: (parseStep(cfg.xSnap) || {}).value || 0,
+        yStep: (parseStep(cfg.ySnap) || {}).value || 0,
+        color: resolveSketchColor(cfg.pointColor) || cfg.pointColor || '#7c3aed',
+        size: Math.max(3, Math.min(14, Number(cfg.pointSize) || 7)),
+        coords: cfg.coords === true,
+        replyTo: cfg.replyTo || null,
+      };
+      this.hideTrace = true;
+      Graph.render();
+      return true;
+    },
+    renderPoints(ctx, w, h, toSX, toSY) {
+      const f = this.free;
+      if (!f) return;
+      const style = getComputedStyle(document.documentElement);
+      const ink = (style.getPropertyValue('--tx') || '').trim() || '#1f2937';
+      const halo = (style.getPropertyValue('--sf') || '').trim() || '#ffffff';
+      const stacks = new Map();
+      f.pts.forEach((p) => { const k = p.x + ',' + p.y; stacks.set(k, (stacks.get(k) || 0) + 1); });
+      ctx.save();
+      f.pts.forEach((p, i) => {
+        const sx = toSX(p.x), sy = toSY(p.y);
+        const r = f.size + (this._dragging === i ? 2 : 0);
+        ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fillStyle = p.color || f.color; ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+        const lab = (fs, text, tx, ty) => {
+          ctx.font = '600 ' + fs + 'px "DM Sans", system-ui, sans-serif';
+          ctx.textAlign = 'left'; ctx.lineJoin = 'round';
+          ctx.strokeStyle = halo; ctx.lineWidth = 4; ctx.strokeText(text, tx, ty);
+          ctx.fillStyle = ink; ctx.fillText(text, tx, ty);
+        };
+        if (p.label) lab(13, p.label, sx + r + 3, sy - r - 1);
+        if (f.coords || this._dragging === i) {
+          lab(12, '(' + String(Graph.fmtPi(p.x, 2)).replace(/^-/, '−') + ', ' + String(Graph.fmtPi(p.y, 2)).replace(/^-/, '−') + ')',
+            sx + r + 3, sy + r + 13);
+        }
+      });
+      // a stack of points reads as one dot: show how many are there
+      stacks.forEach((n, k) => {
+        if (n < 2) return;
+        const [x, y] = k.split(',').map(Number);
+        const sx = toSX(x) - f.size - 4, sy = toSY(y) - f.size - 4;
+        ctx.font = '700 11px "DM Sans", system-ui, sans-serif';
+        const t = '×' + n, tw = ctx.measureText(t).width;
+        ctx.fillStyle = ink; ctx.globalAlpha = 0.85;
+        ctx.beginPath(); ctx.roundRect ? ctx.roundRect(sx - tw - 6, sy - 9, tw + 8, 15, 7) : ctx.rect(sx - tw - 6, sy - 9, tw + 8, 15);
+        ctx.fill(); ctx.globalAlpha = 1;
+        ctx.fillStyle = halo; ctx.textAlign = 'left'; ctx.fillText(t, sx - tw - 2, sy + 3);
+      });
+      ctx.restore();
+    },
+    reportPoints(i) {
+      const f = this.free;
+      if (!f || !f.replyTo || !window.parent) return;
+      window.parent.postMessage({
+        type: f.replyTo, index: i, x: f.pts[i].x, y: f.pts[i].y,
+        points: f.pts.map((p) => ({ x: p.x, y: p.y })),
+      }, '*');
+    },
+
     deactivate() {
       this.mode = null;
       this.marker = null;
+      this.free = null;
       this.active = false;
       this.points = [];
       this.handle = null;
@@ -14170,6 +14283,20 @@ setTimeout(() => DataLists.updateAllUI(), 50);
       x += pw;
     }
     ctx.font = font;
+  }
+
+  // A free point's coordinate: on the step grid counted from 0 (no step: as
+  // dragged), kept inside [lo, hi] — a point dragged off the edge stays at the
+  // last step in view — and rounded so 0.1 steps print clean.
+  function freeSnap(v, step, lo, hi) {
+    if (step) {
+      v = Math.round(v / step) * step;
+      if (v < lo - 1e-9) v = Math.ceil((lo - 1e-9) / step) * step;
+      if (v > hi + 1e-9) v = Math.floor((hi + 1e-9) / step) * step;
+    } else {
+      v = Math.min(hi, Math.max(lo, v));
+    }
+    return Math.round(v * 1e6) / 1e6;
   }
 
   function resolveSketchColor(c) { return c && c.startsWith('#') ? c : (_sketchColors[c] || null); }
@@ -14945,6 +15072,18 @@ setTimeout(() => DataLists.updateAllUI(), 50);
       if (!window._kalcSketch) return;
       if (msg.cancel) { window._kalcSketch.deactivate(); return; }
       window._kalcSketch.activateMarker(msg);
+    },
+
+    // ── Points the student drags anywhere (45-sketch, mode 'points') ──
+    // { points: [{ x, y, color?, label? }], xSnap: 1 | 'pi/4', ySnap, pointColor,
+    //   pointSize, coords (label every point with its coordinates; otherwise
+    //   only the one being dragged), replyTo } → { type: replyTo, index, x, y,
+    //   points } on every move (nothing at the start: an untouched point stays
+    //   unanswered). { cancel: true } ends it.
+    'kovalna-points': function(msg) {
+      if (!window._kalcSketch) return;
+      if (msg.cancel) { window._kalcSketch.deactivate(); return; }
+      window._kalcSketch.activatePoints(msg);
     },
 
     // ── Enter interactive sketch mode ──
