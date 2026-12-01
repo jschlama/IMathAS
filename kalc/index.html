@@ -1564,6 +1564,9 @@ math-field::part(virtual-keyboard-toggle) { display: none; }
 .app.stats-hidden .expr-empty-chip.stats-only { display: none; }
 .app:not(.stats-hidden) .expr-empty-chip.calc-only { display: none; }
 .app.display-only .expr-empty { display: none !important; }
+
+/* a locked window (kovalna-freeze pan + zoom): no window buttons */
+.graph-controls.kalc-window-locked { display: none !important; }
 </style>
 </head>
 <body>
@@ -7070,14 +7073,14 @@ const Graph = {
 
     // Settings gear (first/top)
     const gearBtn = document.createElement('button');
-    gearBtn.className = 'graph-ctrl-btn';
+    gearBtn.className = 'graph-ctrl-btn gc-window';
     gearBtn.innerHTML = '<svg viewBox="0 0 20 20" fill="currentColor" style="width:13px;height:13px"><path d="M8.5 1h3l.4 2.4a6.5 6.5 0 011.6.9l2.3-.8 1.5 2.6-1.9 1.5a6.5 6.5 0 010 1.8l1.9 1.5-1.5 2.6-2.3-.8a6.5 6.5 0 01-1.6.9L11.5 19h-3l-.4-2.4a6.5 6.5 0 01-1.6-.9l-2.3.8-1.5-2.6 1.9-1.5a6.5 6.5 0 010-1.8L2.7 9.1l1.5-2.6 2.3.8a6.5 6.5 0 011.6-.9L8.5 1zM10 7a3 3 0 100 6 3 3 0 000-6z"/></svg>';
     gearBtn.title = 'Window settings';
     graphControls.appendChild(gearBtn);
 
     // Zoom in
     const zoomIn = document.createElement('button');
-    zoomIn.className = 'graph-ctrl-btn';
+    zoomIn.className = 'graph-ctrl-btn gc-zoom';
     zoomIn.innerHTML = '+';
     zoomIn.title = 'Zoom in';
     zoomIn.onclick = (e) => { e.stopPropagation(); this.onWheel({ deltaY: -100, clientX: this.canvas.getBoundingClientRect().left + this.canvas.offsetWidth/2, clientY: this.canvas.getBoundingClientRect().top + this.canvas.offsetHeight/2 }); };
@@ -7085,7 +7088,7 @@ const Graph = {
 
     // Zoom out
     const zoomOut = document.createElement('button');
-    zoomOut.className = 'graph-ctrl-btn';
+    zoomOut.className = 'graph-ctrl-btn gc-zoom';
     zoomOut.innerHTML = '\u2212';
     zoomOut.title = 'Zoom out';
     zoomOut.onclick = (e) => { e.stopPropagation(); this.onWheel({ deltaY: 100, clientX: this.canvas.getBoundingClientRect().left + this.canvas.offsetWidth/2, clientY: this.canvas.getBoundingClientRect().top + this.canvas.offsetHeight/2 }); };
@@ -7093,7 +7096,7 @@ const Graph = {
 
     // Zoom fit
     const zoomFit = document.createElement('button');
-    zoomFit.className = 'graph-ctrl-btn';
+    zoomFit.className = 'graph-ctrl-btn gc-zoom';
     zoomFit.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="width:12px;height:12px"><rect x="1" y="1" width="14" height="14" rx="2"/><path d="M4 8h8M8 4v8" stroke-width="1" opacity="0.4"/><polyline points="1,5 1,1 5,1" stroke-width="1.8"/><polyline points="11,1 15,1 15,5" stroke-width="1.8"/><polyline points="1,11 1,15 5,15" stroke-width="1.8"/><polyline points="11,15 15,15 15,11" stroke-width="1.8"/></svg>';
     zoomFit.title = 'Zoom to fit all curves';
     zoomFit.onclick = (e) => {
@@ -14488,6 +14491,18 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     // Fallback input
     const fbInput = document.getElementById('exprInput');
     if (fbInput) fbInput.disabled = _frozen.input;
+
+    // Window buttons: a frozen zoom hides + / − / fit (they did nothing but
+    // read as broken); a window frozen against pan AND zoom (a question's
+    // "lock") hides the whole group, the window-settings gear too.
+    document.querySelectorAll('.graph-controls .gc-zoom').forEach(b => { b.style.display = _frozen.zoom ? 'none' : ''; });
+    const gc = document.querySelector('.graph-controls');
+    if (gc) {
+      const locked = _frozen.zoom && _frozen.pan;
+      gc.classList.toggle('kalc-window-locked', locked);
+      // inline !important: show-controls forces the group to flex !important
+      if (locked) gc.style.setProperty('display', 'none', 'important'); else gc.style.removeProperty('display');
+    }
   }
 
   // ─── Message dispatcher ───
