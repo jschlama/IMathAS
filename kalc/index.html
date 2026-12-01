@@ -9809,15 +9809,25 @@ const Graph = {
     const dx = (xMax - xMin) / steps;
     const h = dx * 0.001; // small h for numerical derivative
     const deriv = x => { try { return (fn(x + h) - fn(x - h)) / (2 * h); } catch(e) { return NaN; } };
-    let prevD;
+    // prevD is the last sample whose slope was NOT zero, at prevX. A vertex on
+    // the sample grid (y = -(x - 5)^2 + 7 on [-10, 10]: x = 5 is a sample) has
+    // a slope of exactly 0 there, and "+ then 0" and "0 then -" are neither a
+    // sign change — the max was never found, so it could not be clicked (1302,
+    // every whole-number vertex). A zero slope is stepped over instead, and the
+    // change is looked for between the slopes either side of it.
+    let prevD, prevX = xMin;
     try { prevD = deriv(xMin); } catch(e) { prevD = NaN; }
+    if (prevD === 0) prevD = NaN;
     for (let i = 1; i <= steps; i++) {
       const x = xMin + i * dx;
       let d;
       try { d = deriv(x); } catch(e) { d = NaN; prevD = NaN; continue; }
-      if (isFinite(prevD) && isFinite(d) && prevD * d < 0) {
+      if (d === 0 && isFinite(prevD)) continue;          // flat on the grid: look past it
+      // (only one flat sample: a whole flat stretch, a constant piece between a
+      // rise and a fall, is a plateau with no one max)
+      if (isFinite(prevD) && isFinite(d) && prevD * d < 0 && x - prevX < 2.5 * dx) {
         // Derivative sign change — bisect for exact location
-        let lo = x - dx, hi = x;
+        let lo = prevX, hi = x;
         for (let j = 0; j < 50; j++) {
           const mid = (lo + hi) / 2;
           const midD = deriv(mid);
@@ -9826,7 +9836,7 @@ const Graph = {
           if (midD * deriv(lo) < 0) hi = mid; else lo = mid;
         }
         const ex = (lo + hi) / 2;
-        let ey; try { ey = fn(ex); } catch(e) { prevD = d; continue; }
+        let ey; try { ey = fn(ex); } catch(e) { prevD = d; prevX = x; continue; }
         // Settled, as in findEndpoints: the curve one scan step either side is
         // near the extremum's value. An even pole (1 / (x - 1)^2) flips the
         // derivative's sign too, and its "max" runs away to infinity.
@@ -9837,7 +9847,8 @@ const Graph = {
           extrema.push({ x: ex, y: ey, type });
         }
       }
-      prevD = d;
+      prevD = d === 0 ? NaN : d;
+      prevX = x;
     }
     return extrema;
   },
@@ -10048,9 +10059,13 @@ const Graph = {
   // until clicked, so this is how a click (and the hover cursor) finds them.
   _keyPointAt(mx, my, r) {
     if (window._kalcFrozen && window._kalcFrozen.keyPoints) return null;
+    // Where each point is on screen NOW (sx / sy were stored when the points
+    // were found, before any resize of the panel).
+    const rect = this.canvas.getBoundingClientRect();
+    const xr = this.xMax - this.xMin, yr = this.yMax - this.yMin;
     let best = null, bestD = r;
     (this._keyPoints || []).forEach(pt => {
-      const d = Math.hypot(pt.sx - mx, pt.sy - my);
+      const d = Math.hypot((pt.x - this.xMin) / xr * rect.width - mx, (this.yMax - pt.y) / yr * rect.height - my);
       if (d < bestD) { bestD = d; best = pt; }
     });
     return best;
