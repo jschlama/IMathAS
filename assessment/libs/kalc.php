@@ -75,7 +75,7 @@
 
 global $allowedmacros;
 array_push($allowedmacros, 'kalc_graph', 'kalc_add', 'kalc_state', 'kalc_bind', 'kalc_follow', 'kalc_sketch', 'kalc_render',
-    'kalc_read', 'kalc_rows', 'kalc_matches', 'kalc_pi', 'kalc_marker', 'kalc_calc');
+    'kalc_read', 'kalc_rows', 'kalc_matches', 'kalc_pi', 'kalc_marker', 'kalc_calc', 'kalc_points');
 
 // kalc_pi(x) — x as a multiple of pi, written for display in backticks:
 //   kalc_pi(3*pi/2) = "(3pi)/2", kalc_pi(pi) = "pi", kalc_pi(-pi/4) = "-pi/4",
@@ -282,6 +282,71 @@ function kalc_marker($g, $expr, $opts = array()) {
     return $g;
 }
 
+// kalc_points(g, points, options) — points the student drags anywhere on the
+//   graph; each point's place goes to its own answer part as "(x,y)", the
+//   form an ntuple part reads (JSXG_addPoint's answerbox did the same).
+//   points  where they start: [[x1,y1],[x2,y2],...]. Points may start in one
+//           stack (the graph shows "x5"); the top one comes off first.
+//   kept    $stuanswers: a point whose part holds an answer "(x,y)" starts there,
+//           so the student's work is where they left it (after Check, on review)
+//   parts   the part each point goes to: [0,1,2,...] (the default). A question
+//           that sets $anstypes is multipart even with one box: one point there is
+//           part [0]. A single-part question: [-1].
+//   snap    the grid step: 1 (default), 0.5, "pi/4", or [xstep, ystep]; 0 = no snap
+//   color   every point's colour, or an array, one per point (purple by default)
+//   labels  ["A","B",...] drawn beside the points
+//   size    the dot's radius in px (default 7); coords  true labels every point
+//           with its coordinates (otherwise only the one being dragged)
+// Nothing is written until a point moves: an untouched point is an unanswered
+// part, which getstuans reads as null.
+function kalc_points($g, $points, $opts = array()) {
+    if (!is_array($g) || empty($g['kalc'])) { echo 'kalc_points: pass the graph from kalc_graph. '; return $g; }
+    if (!is_array($opts)) { $opts = array(); }
+    if (!is_array($points)) { echo 'kalc_points: points is [[x,y],...]. '; return $g; }
+    $named = array('blue' => '#2563eb', 'red' => '#dc2626', 'green' => '#16a34a', 'purple' => '#7c3aed',
+        'gold' => '#ca8a04', 'black' => '#111827', 'orange' => '#ea580c', 'pink' => '#db2777',
+        'teal' => '#0d9488', 'gray' => '#6b7280', 'grey' => '#6b7280');
+    $col = function ($v) use ($named) {
+        $v = strtolower(trim((string) $v));
+        if (isset($named[$v])) { return $named[$v]; }
+        return preg_match('/^#[0-9a-f]{6}$/', $v) ? $v : null;
+    };
+    $colors = isset($opts['color']) ? $opts['color'] : null;
+    $labels = isset($opts['labels']) && is_array($opts['labels']) ? array_values($opts['labels']) : array();
+    $parts = isset($opts['parts']) && is_array($opts['parts']) ? array_values($opts['parts']) : null;
+    $pts = array();
+    foreach (array_values($points) as $i => $p) {
+        if (!is_array($p) || count($p) < 2) { echo "kalc_points: point $i is not [x,y]. "; continue; }
+        $p = array_values($p);
+        if (!is_numeric($p[0]) || !is_numeric($p[1])) { echo "kalc_points: point $i is not numbers. "; continue; }
+        $pt = array('x' => (float) $p[0], 'y' => (float) $p[1]);
+        $c = is_array($colors) ? ($colors[$i] ?? null) : $colors;
+        if ($c !== null && $c !== '') {
+            $cc = $col($c);
+            if ($cc === null) { echo "kalc_points: unknown color \"$c\". "; } else { $pt['color'] = $cc; }
+        }
+        if (isset($labels[$i]) && $labels[$i] !== '') { $pt['label'] = (string) $labels[$i]; }
+        $pn = $parts !== null ? ($parts[$i] ?? $i) : $i;
+        $pt['qn'] = _kalc_qnid($g['thisq'], $pn);
+        if (isset($opts['kept'])) {
+            $k = trim((string) _kalc_stuans($opts['kept'], $g['thisq'], max(0, (int) $pn)));
+            if (preg_match('/^\(\s*(-?[0-9.]+(?:e-?[0-9]+)?)\s*,\s*(-?[0-9.]+(?:e-?[0-9]+)?)\s*\)$/i', $k, $mm)) {
+                $pt['x'] = (float) $mm[1]; $pt['y'] = (float) $mm[2];
+            }
+        }
+        $pts[] = $pt;
+    }
+    if (!$pts) { return $g; }
+    $snap = isset($opts['snap']) ? $opts['snap'] : 1;
+    if (!is_array($snap)) { $snap = array($snap, $snap); }
+    $snap = array_values($snap);
+    $fp = array('points' => $pts, 'xSnap' => (string) ($snap[0] ?? 1), 'ySnap' => (string) ($snap[1] ?? $snap[0] ?? 1));
+    $fp['pointSize'] = (isset($opts['size']) && is_numeric($opts['size'])) ? max(3, min(14, (float) $opts['size'])) : 7;
+    if (isset($opts['coords'])) { $fp['coords'] = _kalc_bool($opts['coords']); }
+    $g['points'] = $fp;
+    return $g;
+}
+
 function kalc_render($g) {
     if (!is_array($g) || empty($g['kalc'])) { echo 'kalc_render: pass the graph from kalc_graph. '; return ''; }
     $cfg = array(
@@ -296,6 +361,7 @@ function kalc_render($g) {
     if (isset($g['follow'])) { $cfg['follow'] = $g['follow']; }
     if (isset($g['sketch'])) { $cfg['sketch'] = $g['sketch']; }
     if (isset($g['marker'])) { $cfg['marker'] = $g['marker']; }
+    if (isset($g['points'])) { $cfg['points'] = $g['points']; }
     // JSON_HEX_*: nothing in an expression can close the script block.
     $json = json_encode($cfg, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
     $src = $GLOBALS['staticroot'] . '/assessment/libs/nxkalc.js';

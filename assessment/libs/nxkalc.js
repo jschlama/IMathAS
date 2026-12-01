@@ -34,7 +34,7 @@
   'use strict';
   if (window.NXKalc) return;
 
-  var KALC_VERSION = '118';
+  var KALC_VERSION = '119';
 
   // Where the Kalc lives: this file's own server. nx's question pages load
   // engine scripts by full address and set window.staticroot to the engine.
@@ -527,6 +527,27 @@
         mkMoved = true;
         if (mk.qn != null) setAnswer(mk.qn, null, String(x));
         if (mk.fromQn != null && isFinite(from)) setAnswer(mk.fromQn, null, String(from));
+      });
+    }
+
+    // Free points (kalc_points): points the student drags anywhere; the moved
+    // point's place goes to its own part as "(x,y)". The Kalc reports only
+    // moves, so an untouched point stays an unanswered part.
+    if (cfg.points && cfg.points.points && cfg.points.points.length) {
+      var fp = cfg.points, fpType = cfg.el + ':points';
+      var pm = { type: 'kovalna-points', replyTo: fpType, points: fp.points.map(function (p) {
+        var o = { x: p.x, y: p.y };
+        if (p.color) o.color = p.color;
+        if (p.label) o.label = p.label;
+        return o;
+      }) };
+      ['xSnap', 'ySnap', 'pointSize', 'coords'].forEach(function (k) { if (fp[k] != null) pm[k] = fp[k]; });
+      calc._post(pm);
+      window.addEventListener('message', function (ev) {
+        if (ev.source !== calc._kalcFrame.contentWindow || !ev.data || ev.data.type !== fpType) return;
+        var p = fp.points[ev.data.index], x = Number(ev.data.x), y = Number(ev.data.y);
+        if (!p || p.qn == null || !isFinite(x) || !isFinite(y)) return;
+        setAnswer(p.qn, null, '(' + x + ',' + y + ')');
       });
     }
 
