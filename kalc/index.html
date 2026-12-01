@@ -9964,7 +9964,11 @@ const Graph = {
         if (pt.y < this.yMin - 1e-9 * yRange || pt.y > this.yMax + 1e-9 * yRange) return;
         const near = this._keyPoints.some(k => k.exprId === expr.id && Math.abs(k.x - pt.x) < xRange * 2e-3 && Math.abs(k.y - pt.y) < yRange * 2e-3);
         if (near) return;   // already an intercept or an extremum there
-        this._keyPoints.push({ x: pt.x, y: pt.y, sx: toSX(pt.x), sy: toSY(pt.y), label: `endpoint (${fp(pt.x)}, ${fp(pt.y)})`, color: expr.color, type: 'endpoint', exprId: expr.id });
+        // open: the function is undefined AT the edge (x < 2 stops just short
+        // of 2), so its dot stays hollow; a closed end (sqrt's start, a half
+        // circle's ends) is filled like every other key point
+        let atEdge; try { atEdge = expr.fn(Math.round(pt.x * 1e6) / 1e6); } catch (e) { atEdge = NaN; }
+        this._keyPoints.push({ x: pt.x, y: pt.y, sx: toSX(pt.x), sy: toSY(pt.y), label: `endpoint (${fp(pt.x)}, ${fp(pt.y)})`, color: expr.color, type: 'endpoint', exprId: expr.id, open: !isFinite(atEdge) });
       });
     });
 
@@ -10011,7 +10015,9 @@ const Graph = {
 
     const isPinned = (pt) => this._pinnedPoints.some(p => Math.abs(p.x - pt.x) < 1e-6 && Math.abs(p.y - pt.y) < 1e-6);
 
-    // Draw ALL key points as small hollow dots
+    // Draw ALL key points as small FILLED dots. They were hollow, and a hollow
+    // circle reads as a hole: an intercept or a vertex looked like a removable
+    // discontinuity. Only an open endpoint (undefined at the edge) is hollow.
     (this._keyPoints || []).forEach(pt => {
       const sx = toSX(pt.x), sy = toSY(pt.y);
       if (sx < -10 || sx > w + 10 || sy < -10 || sy > h + 10) return;
@@ -10024,12 +10030,18 @@ const Graph = {
         dot.style.background = pt.dual ? `linear-gradient(135deg, ${pt.dual[0]} 50%, ${pt.dual[1]} 50%)` : pt.color;
         dot.style.borderColor = pt.dual ? '#fff' : pt.color;
         dot.style.width = '12px'; dot.style.height = '12px';
-      } else {
+      } else if (pt.open) {
         dot.style.background = 'var(--sf, #fff)';
         dot.style.borderColor = pt.color;
         dot.style.width = '8px'; dot.style.height = '8px';
         dot.style.opacity = '0.8';
+      } else {
+        dot.style.background = pt.dual ? `linear-gradient(135deg, ${pt.dual[0]} 50%, ${pt.dual[1]} 50%)` : pt.color;
+        dot.style.borderColor = pt.dual ? 'var(--sf, #fff)' : pt.color;
+        dot.style.width = '7px'; dot.style.height = '7px';
+        dot.style.opacity = '0.9';
       }
+      dot.classList.toggle('kp-open', !!pt.open && !pinned);
       this.kpOverlay.appendChild(dot);
 
       if (pinned) {
@@ -11219,13 +11231,39 @@ const Graph = {
         ctx.lineTo(toScreenX(xm), sym);
         _refine(xm, sym, x1, sy1, depth - 1);
       };
+      // Domain edges: where the curve meets an undefined stretch inside a pixel
+      // column (sqrt(4 - x^2) at x = 2, ln near 0), bisect to the edge and draw
+      // to it. The pen used to lift at the last whole column, so a half circle
+      // or a sqrt stopped short of its own endpoint — steepest exactly there.
+      const _ok = (v) => isFinite(v) && Math.abs(v) <= 1e8;
+      const _edge = (xIn, xOut) => {
+        let a = xIn, b = xOut;
+        for (let k = 0; k < 50; k++) {
+          const m = (a + b) / 2;
+          let v; try { v = expr.fn(m); } catch (e) { v = NaN; }
+          if (_ok(v)) a = m; else b = m;
+        }
+        let ya; try { ya = expr.fn(a); } catch (e) { ya = NaN; }
+        return _ok(ya) ? { x: a, y: ya } : null;
+      };
       for (let px = 0; px <= w; px++) {
         const x = fromScreenX(px);
         try {
           const y = expr.fn(x);
-          if (!isFinite(y) || Math.abs(y) > 1e8) { drawing = false; _prevX = x; _prevY = null; if (_fillPts) _fillPts.push(null); continue; }
+          if (!isFinite(y) || Math.abs(y) > 1e8) {
+            if (drawing && _prevY !== null && _prevX !== null) {
+              const e = _edge(_prevX, x);
+              if (e) { const esy = toScreenY(e.y); _refine(_prevX, _prevSy, e.x, esy, 4); ctx.lineTo(toScreenX(e.x), esy); }
+            }
+            drawing = false; _prevX = x; _prevY = null; if (_fillPts) _fillPts.push(null); continue;
+          }
           const sy = toScreenY(y);
-          if (!drawing) { ctx.moveTo(px, sy); drawing = true; }
+          if (!drawing) {
+            const e = (_prevX !== null && _prevY === null) ? _edge(x, _prevX) : null;
+            if (e) { const esy = toScreenY(e.y); ctx.moveTo(toScreenX(e.x), esy); _refine(e.x, esy, x, sy, 4); ctx.lineTo(px, sy); }
+            else ctx.moveTo(px, sy);
+            drawing = true;
+          }
           else {
             const crossesJump = _jumpXs && _prevX !== null && _jumpXs.some(jx => _prevX < jx && x >= jx);
             if (!crossesJump && _prevY !== null && isFinite(_prevY) && Math.abs(sy - _prevSy) < h * 0.8) {
