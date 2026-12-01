@@ -9788,7 +9788,13 @@ const Graph = {
           if (midY * fn(lo) < 0) hi = mid; else lo = mid;
         }
         const root = (lo + hi) / 2;
-        if (!roots.some(r => Math.abs(r - root) < dx * 2)) roots.push(root);
+        // A sign change is a root only if the value there is closer to 0 than
+        // the two samples around it. Across a vertical asymptote (x + 3 in a
+        // denominator) the sign flips too, and the bisection closes in on the
+        // pole, where the value runs away: that is not an x-intercept (1276).
+        let rootY; try { rootY = fn(root); } catch (e) { rootY = NaN; }
+        const isRoot = isFinite(rootY) && Math.abs(rootY) <= Math.max(Math.abs(prevY), Math.abs(y));
+        if (isRoot && !roots.some(r => Math.abs(r - root) < dx * 2)) roots.push(root);
       }
       if (isFinite(y) && Math.abs(y) < 1e-12 && !roots.some(r => Math.abs(r - x) < dx * 2)) roots.push(x);
       prevY = y;
@@ -9821,7 +9827,12 @@ const Graph = {
         }
         const ex = (lo + hi) / 2;
         let ey; try { ey = fn(ex); } catch(e) { prevD = d; continue; }
-        if (isFinite(ey) && !extrema.some(e => Math.abs(e.x - ex) < dx * 2)) {
+        // Settled, as in findEndpoints: the curve one scan step either side is
+        // near the extremum's value. An even pole (1 / (x - 1)^2) flips the
+        // derivative's sign too, and its "max" runs away to infinity.
+        const side = [ex - dx, ex + dx].map(v => { try { return fn(v); } catch (e) { return NaN; } }).filter(isFinite);
+        const settled = side.length && side.every(v => Math.abs(ey - v) < Math.max(1, Math.abs(v)) * 4);
+        if (isFinite(ey) && settled && !extrema.some(e => Math.abs(e.x - ex) < dx * 2)) {
           const type = prevD > 0 ? 'max' : 'min';
           extrema.push({ x: ex, y: ey, type });
         }
@@ -9902,12 +9913,13 @@ const Graph = {
     this._keyPoints = [];
 
     visExprs.forEach(expr => {
-      // Piecewise discontinuities already get a filled endpoint dot on the
-      // canvas. A key-point hollow overlay dot at the same spot would mask that
-      // filled dot (it reads as an open circle), so suppress key points that
-      // land on a genuine jump boundary. Continuous corners (e.g. a V vertex)
-      // have no endpoint dot, so their key point is kept.
+      // A piecewise jump: its ends are added below as endpoints of their own
+      // (the closed one and the open one), so no intercept or extremum is
+      // taken at the boundary — near a jump those readings are artefacts.
+      // Continuous corners (e.g. a V vertex) are not jumps; their key point
+      // is kept.
       let onFilledEndpoint = () => false;
+      const jumpEnds = [];
       if (expr.fn && expr.fn._piecewise) {
         const bounds = new Set();
         expr.fn._piecewise.forEach(piece => {
@@ -9927,7 +9939,30 @@ const Graph = {
           const cont = isFinite(l) && isFinite(r) && Math.abs(l - at) < ytol && Math.abs(r - at) < ytol;
           return !cont;                                    // discontinuity → filled dot exists here
         });
+        // Both ends of each jump in the window are clickable endpoints: the
+        // value AT the boundary (closed) and each one-sided limit that differs
+        // from it (open). Read a hair from the boundary, so the label is the
+        // limit, not a value a scan step away.
+        // The same test as the canvas's own jump dots (renderer, "Discontinuity"):
+        // dots exactly where it draws them, a hole with no value too.
+        const eps4 = Math.max(xRange * 1e-4, 1e-7);
+        [...bounds].forEach(b => {
+          if (b < this.xMin || b > this.xMax) return;
+          const at = safe(b), hair = 1e-9 * Math.max(1, Math.abs(b), xRange);
+          const L = safe(b - eps4), R = safe(b + eps4);
+          const eqv = (u, v) => isFinite(u) && isFinite(v) && Math.abs(u - v) < ytol;
+          if (eqv(L, at) && eqv(R, at)) return;            // continuous: no dots
+          const snapY = v => { const r = Math.round(v * 1e6) / 1e6; return Math.abs(r - v) < 1e-6 * Math.max(1, Math.abs(yRange)) ? r : v; };
+          if (isFinite(at)) jumpEnds.push({ x: b, y: at, open: false });
+          [safe(b - hair), safe(b + hair)].forEach(lim => {
+            if (isFinite(lim) && !(isFinite(at) && Math.abs(lim - at) < ytol)) jumpEnds.push({ x: b, y: snapY(lim), open: true });
+          });
+        });
       }
+      jumpEnds.forEach(pt => {
+        if (pt.y < this.yMin || pt.y > this.yMax) return;
+        this._keyPoints.push({ x: pt.x, y: pt.y, sx: toSX(pt.x), sy: toSY(pt.y), label: `(${fp(pt.x)}, ${fp(pt.y)})`, color: expr.color, type: 'endpoint', exprId: expr.id, open: pt.open, pageDot: true });
+      });
       // Y-intercept
       if (this.xMin <= 0 && this.xMax >= 0 && !onFilledEndpoint(0)) {
         try {
@@ -9952,8 +9987,7 @@ const Graph = {
         if (onFilledEndpoint(pt.x)) return;
         const sx = toSX(pt.x), sy = toSY(pt.y);
         if (sx >= -10 && sx <= w + 10 && sy >= -10 && sy <= h + 10) {
-          const typeLabel = pt.type === 'max' ? 'max' : 'min';
-          this._keyPoints.push({ x: pt.x, y: pt.y, sx, sy, label: `${typeLabel} (${fp(pt.x)}, ${fp(pt.y)})`, color: expr.color, type: pt.type, exprId: expr.id });
+          this._keyPoints.push({ x: pt.x, y: pt.y, sx, sy, label: `(${fp(pt.x)}, ${fp(pt.y)})`, color: expr.color, type: pt.type, exprId: expr.id });
         }
       });
       // Endpoints: where the curve starts or stops inside the window — the
@@ -9968,7 +10002,7 @@ const Graph = {
         // of 2), so its dot stays hollow; a closed end (sqrt's start, a half
         // circle's ends) is filled like every other key point
         let atEdge; try { atEdge = expr.fn(Math.round(pt.x * 1e6) / 1e6); } catch (e) { atEdge = NaN; }
-        this._keyPoints.push({ x: pt.x, y: pt.y, sx: toSX(pt.x), sy: toSY(pt.y), label: `endpoint (${fp(pt.x)}, ${fp(pt.y)})`, color: expr.color, type: 'endpoint', exprId: expr.id, open: !isFinite(atEdge) });
+        this._keyPoints.push({ x: pt.x, y: pt.y, sx: toSX(pt.x), sy: toSY(pt.y), label: `(${fp(pt.x)}, ${fp(pt.y)})`, color: expr.color, type: 'endpoint', exprId: expr.id, open: !isFinite(atEdge) });
       });
     });
 
@@ -9981,25 +10015,48 @@ const Graph = {
           if (!isFinite(y)) return;
           const sx = toSX(x), sy = toSY(y);
           if (sx >= -10 && sx <= w + 10 && sy >= -10 && sy <= h + 10) {
-            this._keyPoints.push({ x, y, sx, sy, label: `intersect (${fp(x)}, ${fp(y)})`, color: '#888', type: 'intersect', dual: [visExprs[i].color, visExprs[j].color], exprId: [visExprs[i].id, visExprs[j].id] });
+            this._keyPoints.push({ x, y, sx, sy, label: `(${fp(x)}, ${fp(y)})`, color: '#888', type: 'intersect', dual: [visExprs[i].color, visExprs[j].color], exprId: [visExprs[i].id, visExprs[j].id] });
           }
         });
       }
     }
 
-    // No key point where the page drew a dot of its own (a point row: a
-    // question's open / closed end, a marked point). Its ring sat inside the
-    // page's dot and read as a second, smaller circle — an open endpoint looked
-    // doubled.
+    // Where the page drew a dot of its own (a point row: a question's open /
+    // closed end, a marked point) the key point still labels when clicked,
+    // but draws no dot: its ring sat inside the page's dot and read as a
+    // second, smaller circle — an open endpoint looked doubled.
     const dots = this.expressions.filter(o => o.visible && o.scatterData);
     if (dots.length) {
       const tx = xRange * 3e-3, ty = yRange * 3e-3;
-      this._keyPoints = this._keyPoints.filter(k => !dots.some(o => o.scatterData.xs.some((px, pi) =>
-        Math.abs(px - k.x) < tx && Math.abs(o.scatterData.ys[pi] - k.y) < ty)));
+      this._keyPoints.forEach(k => {
+        if (dots.some(o => o.scatterData.xs.some((px, pi) => Math.abs(px - k.x) < tx && Math.abs(o.scatterData.ys[pi] - k.y) < ty))) k.pageDot = true;
+      });
     }
+
+    // One key point per spot. A vertex on the x-axis is an x-intercept AND an
+    // extremum; two at one place made a click pin both labels and the next
+    // click unpin both, so the point seemed not to respond. The first kept
+    // wins (an intercept before an extremum, a curve's own before a crossing).
+    const sx3 = xRange * 2e-3, sy3 = yRange * 2e-3, kept = [];
+    this._keyPoints.forEach(k => {
+      if (!kept.some(o => Math.abs(o.x - k.x) < sx3 && Math.abs(o.y - k.y) < sy3)) kept.push(k);
+    });
+    this._keyPoints = kept;
   },
 
-  // ─── Render key points: all as dots, pinned ones with labels ───
+  // The key point within r px of (mx, my), or null. Key points are not drawn
+  // until clicked, so this is how a click (and the hover cursor) finds them.
+  _keyPointAt(mx, my, r) {
+    if (window._kalcFrozen && window._kalcFrozen.keyPoints) return null;
+    let best = null, bestD = r;
+    (this._keyPoints || []).forEach(pt => {
+      const d = Math.hypot(pt.sx - mx, pt.sy - my);
+      if (d < bestD) { bestD = d; best = pt; }
+    });
+    return best;
+  },
+
+  // ─── Render key points: only the ones a student clicked ───
   renderPinnedPoints() {
     if (!this.kpOverlay) return;
     this.kpOverlay.innerHTML = '';
@@ -10015,36 +10072,34 @@ const Graph = {
 
     const isPinned = (pt) => this._pinnedPoints.some(p => Math.abs(p.x - pt.x) < 1e-6 && Math.abs(p.y - pt.y) < 1e-6);
 
-    // Draw ALL key points as small FILLED dots. They were hollow, and a hollow
-    // circle reads as a hole: an intercept or a vertex looked like a removable
-    // discontinuity. Only an open endpoint (undefined at the edge) is hollow.
+    // Nothing is drawn until a student clicks a spot: maxima, minima,
+    // intercepts, endpoints and intersections are theirs to find (John,
+    // 2026-12-01), and a graph at rest stays clean. A clicked one is a FILLED
+    // dot in the curve's colour with its coordinates — never "max" / "min";
+    // only an open endpoint (undefined at the edge) is a hollow ring.
     (this._keyPoints || []).forEach(pt => {
       const sx = toSX(pt.x), sy = toSY(pt.y);
       if (sx < -10 || sx > w + 10 || sy < -10 || sy > h + 10) return;
       const pinned = isPinned(pt);
+      if (!pinned) return;
       const dot = document.createElement('div');
       dot.className = 'kp-dot';
       dot.style.left = sx + 'px';
       dot.style.top = sy + 'px';
-      if (pinned) {
-        dot.style.background = pt.dual ? `linear-gradient(135deg, ${pt.dual[0]} 50%, ${pt.dual[1]} 50%)` : pt.color;
-        dot.style.borderColor = pt.dual ? '#fff' : pt.color;
-        dot.style.width = '12px'; dot.style.height = '12px';
-      } else if (pt.open) {
+      if (pt.open) {
         dot.style.background = 'var(--sf, #fff)';
         dot.style.borderColor = pt.color;
-        dot.style.width = '8px'; dot.style.height = '8px';
-        dot.style.opacity = '0.8';
       } else {
         dot.style.background = pt.dual ? `linear-gradient(135deg, ${pt.dual[0]} 50%, ${pt.dual[1]} 50%)` : pt.color;
         dot.style.borderColor = pt.dual ? 'var(--sf, #fff)' : pt.color;
-        dot.style.width = '7px'; dot.style.height = '7px';
-        dot.style.opacity = '0.9';
       }
-      dot.classList.toggle('kp-open', !!pt.open && !pinned);
-      this.kpOverlay.appendChild(dot);
+      dot.style.width = '10px'; dot.style.height = '10px';
+      dot.classList.toggle('kp-open', !!pt.open);
+      // the graph already draws a dot here (a jump's end, a point row): the
+      // label alone, or the two dots read as one doubled circle
+      if (!pt.pageDot) this.kpOverlay.appendChild(dot);
 
-      if (pinned) {
+      {
         const lbl = document.createElement('div');
         lbl.className = 'kp-label';
         lbl.textContent = pt.label;
@@ -10103,14 +10158,8 @@ const Graph = {
     // Key points skipped during motion? A click needs fresh ones now.
     if (this._keyPointsStale) { this.computeKeyPoints(); this._keyPointsStale = false; }
 
-    // Find nearest key point within snap distance
-    if (!this._keyPoints || !this._keyPoints.length) return;
-    let bestDist = 20; // pixel snap radius
-    let bestPt = null;
-    this._keyPoints.forEach(pt => {
-      const dist = Math.sqrt((pt.sx - mx) ** 2 + (pt.sy - my) ** 2);
-      if (dist < bestDist) { bestDist = dist; bestPt = pt; }
-    });
+    // Find nearest key point within snap distance (20 px: a finger is wide)
+    const bestPt = this._keyPointAt(mx, my, 20);
 
     if (bestPt) {
       if (!this._pinnedPoints) this._pinnedPoints = [];
@@ -11985,6 +12034,10 @@ const Graph = {
         this.canvas.style.cursor = overPt ? 'grab' : 'crosshair';
         if (overPt) { this.hideTrace(); return; }
       }
+      // A spot that labels when clicked shows a pointer — the only hint it is
+      // there, since nothing is drawn until the click.
+      const overKp = !this._keyPointsStale && this._keyPointAt(mx, my, 12);
+      if (this.canvas.style.cursor !== 'grab') this.canvas.style.cursor = overKp ? 'pointer' : 'crosshair';
       // Trace mode — snap to nearest curve
       if (window._kalcFrozen && window._kalcFrozen.trace) return;
       this.traceAt(mx, my);
