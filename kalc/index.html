@@ -10044,15 +10044,52 @@ const Graph = {
       });
     }
 
-    // One key point per spot. A vertex on the x-axis is an x-intercept AND an
-    // extremum; two at one place made a click pin both labels and the next
-    // click unpin both, so the point seemed not to respond. The first kept
-    // wins (an intercept before an extremum, a curve's own before a crossing).
-    const sx3 = xRange * 2e-3, sy3 = yRange * 2e-3, kept = [];
-    this._keyPoints.forEach(k => {
-      if (!kept.some(o => Math.abs(o.x - k.x) < sx3 && Math.abs(o.y - k.y) < sy3)) kept.push(k);
-    });
-    this._keyPoints = kept;
+    // One key point per spot ON SCREEN. A vertex on the x-axis is an
+    // x-intercept AND an extremum; two at one place made a click pin both
+    // labels and the next click unpin both, so the point seemed not to
+    // respond. Points a few pixels apart (a y-intercept 2 px from a max) read
+    // as one dot too: their labels overlap and a click got whichever was
+    // nearer. So within KP_MERGE_PX only the one a student most likely means
+    // is kept: endpoint, x-intercept, max/min, y-intercept, then a crossing.
+    const KP_MERGE_PX = 8;
+    const pri = k => ({ endpoint: 0, 'x-int': 1, max: 2, min: 2, 'y-int': 3 })[k.type] ?? 4;
+    const sx3 = Math.max(xRange * 2e-3, w > 0 ? xRange * KP_MERGE_PX / w : 0);
+    const sy3 = Math.max(yRange * 2e-3, h > 0 ? yRange * KP_MERGE_PX / h : 0);
+    const near = (a, b) => Math.hypot((a.x - b.x) / sx3, (a.y - b.y) / sy3) < 1;
+    const order = this._keyPoints.map((k, i) => i).sort((a, b) => pri(this._keyPoints[a]) - pri(this._keyPoints[b]) || a - b);
+    const keep = [];
+    order.forEach(i => { if (!keep.some(j => near(this._keyPoints[j], this._keyPoints[i]))) keep.push(i); });
+    this._keyPoints = this._keyPoints.filter((k, i) => keep.includes(i));
+  },
+
+  // The window buttons (gear, +, -, fit) sit in a corner of the canvas. A key
+  // point under them could not be clicked: the press zoomed instead. So when
+  // one is under the buttons they move to the first corner that is clear
+  // (top-right, top-left, bottom-right, bottom-left). Only while the view is
+  // the page's own: once the student pans or zooms, the buttons stay put,
+  // so they never jump around under a moving finger.
+  _placeControls() {
+    if (this._ctrlUserView) return;
+    if (window._kalcFrozen && window._kalcFrozen.keyPoints) return;   // nothing to click
+    const wrap = this.canvas && this.canvas.parentElement;
+    const gc = wrap && wrap.querySelector('.graph-controls');
+    if (!gc || !gc.offsetParent) return;
+    const r = wrap.getBoundingClientRect();
+    const w = r.width, h = r.height, cw = gc.offsetWidth, ch = gc.offsetHeight, m = 8, pad = 12;
+    if (!w || !h || !cw || !ch) return;
+    const kps = this._keyPoints || [];
+    const box = c => ({ x: c[1] === 'r' ? w - m - cw : m, y: c[0] === 't' ? m : h - m - ch });
+    const covered = c => { const b = box(c); return kps.some(k => k.sx > b.x - pad && k.sx < b.x + cw + pad && k.sy > b.y - pad && k.sy < b.y + ch + pad); };
+    const cur = this._ctrlCorner || 'tr';
+    if (!covered(cur)) return;
+    const next = ['tr', 'tl', 'br', 'bl'].find(c => !covered(c));
+    if (!next) return;
+    this._ctrlCorner = next;
+    gc.style.top = next[0] === 't' ? m + 'px' : 'auto';
+    gc.style.bottom = next[0] === 'b' ? m + 'px' : 'auto';
+    gc.style.right = next[1] === 'r' ? m + 'px' : 'auto';
+    gc.style.left = next[1] === 'l' ? m + 'px' : 'auto';
+    gc.dataset.corner = next;
   },
 
   // The key point within r px of (mx, my), or null. Key points are not drawn
@@ -11434,11 +11471,16 @@ const Graph = {
     // The root/extrema/intersection scans (~1500 fn evals per curve) only
     // feed click inspection, so skip them while the viewport is in motion;
     // the settled render — or a click, via the stale flag — recomputes. (T1.5)
+    const winKey = [this.xMin, this.xMax, this.yMin, this.yMax].join();
     if (this._interacting()) {
       this._keyPointsStale = true;
+      // The student moved the view (a press that did not move it is a click).
+      if (this._settledWin && winKey !== this._settledWin) this._ctrlUserView = true;
     } else {
       this.computeKeyPoints();
       this._keyPointsStale = false;
+      this._settledWin = winKey;
+      this._placeControls();
     }
     this.renderPinnedPoints();
 
@@ -11486,6 +11528,7 @@ const Graph = {
 
   // Auto-zoom to fit all visible content
   zoomToFit() {
+    this._ctrlUserView = true;
     let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
     let found = false;
     // A circle, a rose or a Lissajous is GEOMETRY: fitting it to the panel
@@ -12148,6 +12191,7 @@ const Graph = {
 
   onWheel(e) {
     if (window._kalcFrozen && window._kalcFrozen.zoom) return;
+    this._ctrlUserView = true;   // the student's view now: window buttons stay put
     const rect = this.canvas.getBoundingClientRect();
     const mx = (e.clientX - rect.left) / rect.width;
     const my = (e.clientY - rect.top) / rect.height;
