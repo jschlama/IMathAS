@@ -361,8 +361,19 @@ $placeinhead .= '<script type="text/javascript">
   if (mathRenderer == "Katex") {
      window.katexDoneCallback = sendresizemsg;
   } else if (typeof MathJax != "undefined") {
-    if (MathJax.startup) {
+    if (MathJax.startup && MathJax.startup.promise) {
         MathJax.startup.promise = MathJax.startup.promise.then(sendresizemsg);
+    } else if (MathJax.startup) {
+        // MathJax 3/4 still loading: this is only its config object (the
+        // startup script is a deferred module), so there is no promise yet.
+        // Reading .then on it threw and skipped the rest of this script, the
+        // rendermathnode wrapper below included. Resize once it is ready.
+        (function (prevReady) {
+            MathJax.startup.ready = function () {
+                if (prevReady) { prevReady(); } else { MathJax.startup.defaultReady(); }
+                MathJax.startup.promise.then(sendresizemsg);
+            };
+        })(MathJax.startup.ready);
     } else if (MathJax.Hub) {
         MathJax.Hub.Queue(function () {
             sendresizemsg();
