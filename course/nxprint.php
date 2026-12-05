@@ -15,6 +15,9 @@
  * question allows it); the assessment's instructions under each header, when nx asks for them
  * (intro). What is new: a print CODE seeds the random choices, so printing again
  * with the same code gives the same versions and the same key.
+ *
+ * With format=word, the same test comes back as a Word file to edit (printlayoutword.php's
+ * job): math as TeX that pandoc makes Word equations of, through course/nxprintword.php.
  */
 $init_skip_csrfp = true;
 require_once '../init_without_validate.php';
@@ -51,6 +54,8 @@ $keys = $_POST['keys'] ?? 'end';          // 'none' | 'end'
 $showpts = !empty($_POST['showpts']);
 $detsoln = !empty($_POST['detsoln']);
 $space = $_POST['space'] ?? 'some';      // 'none' | 'some' | 'lots'
+// A Word file to edit instead of a page to print (printlayoutword.php): course/nxprintword.php.
+$word = ($_POST['format'] ?? '') === 'word';
 // The assessment's instructions under each version's header, as printlayoutbare.php prints them
 // (a JSON intro's first element is the instructions; the rest is the text between questions).
 $intro = '';
@@ -150,6 +155,17 @@ $myrights = 100;
 $_SESSION['graphdisp'] = 2;
 $_SESSION['mathdisp'] = 6;
 $GLOBALS['isbareprint'] = true;
+if ($word) {
+    // printlayoutword.php's: math as TeX, which pandoc makes Word equations of.
+    require_once __DIR__ . '/nxprintword.php';
+    require_once __DIR__ . '/../filter/math/ASCIIMath2TeX.php';
+    $AMT = new AMtoTeX;
+    $_SESSION['mathdisp'] = 2;
+    $GLOBALS['texdisp'] = true;
+    $GLOBALS['texdoubleescape'] = true;
+    $GLOBALS['hide-sronly'] = true;
+    $GLOBALS['texusealignsformatrix'] = true;
+}
 
 $a2 = new AssessStandalone($DBH);
 if ($numq > 0) {
@@ -203,6 +219,44 @@ for ($j = 0; $j < $copies; $j++) {
     }
 }
 $form = fn($j) => $copies > 1 ? ' — Version ' . chr(65 + $j) : '';
+$ptsText = fn($i) => '(' . $enc((string) $points[$questions[$i]]) . ' pt' . ($points[$questions[$i]] == 1 ? '' : 's') . ')';
+$keyText = fn($j, $i) => trim(strip_tags($out[$j][$i][1])) === '' ? '— <i>(no single answer: grade by hand)</i>' : Sanitize::outgoingHTML($out[$j][$i][1]);
+
+if ($word) {
+    // The same test as a Word file: each version, then each key, after a page break; room to
+    // work as empty lines; the intro's math as TeX too.
+    $blank = str_repeat('<p>&nbsp;</p>', ['none' => 0, 'some' => 5, 'lots' => 10][$space] ?? 5);
+    $b = '';
+    for ($j = 0; $j < $copies; $j++) {
+        if ($j > 0) $b .= '<p>PAGEBREAK</p>';
+        $b .= '<h1>' . $enc($header['title'] . $form($j)) . '</h1>';
+        $sub = array_filter([$header['course'], $header['teacher']]);
+        if ($sub) $b .= '<p>' . $enc(implode(' · ', $sub)) . '</p>';
+        $fill = [];
+        if ($header['name']) $fill[] = 'Name: ______________________________';
+        if ($header['other'] !== '') $fill[] = $enc($header['other']) . ': ________________';
+        if ($fill) $b .= '<p>' . implode(' &emsp; ', $fill) . '</p>';
+        if ($intro !== '') $b .= '<div>' . printfilter(filter(Sanitize::outgoingHtml($intro))) . '</div>';
+        for ($i = 0; $i < $numq; $i++) {
+            $b .= '<p><b>' . ($i + 1) . '.</b>' . ($showpts ? ' <i>' . $ptsText($i) . '</i>' : '') . '</p>';
+            $b .= '<div>' . $out[$j][$i][0] . '</div>' . $blank;
+        }
+        if ($licurl !== '') $b .= '<p><small>License info at: <a href="' . $enc($licurl) . '">' . $enc($licurl) . '</a></small></p>';
+    }
+    if ($keys === 'end') {
+        for ($j = 0; $j < $copies; $j++) {
+            $b .= '<p>PAGEBREAK</p><h2>Answer key — ' . $enc($header['title'] . $form($j)) . '</h2><ol>';
+            for ($i = 0; $i < $numq; $i++) {
+                $b .= '<li>' . $keyText($j, $i);
+                if ($detsoln && $out[$j][$i][2] !== '') $b .= '<div>' . $out[$j][$i][2] . '</div>';
+                $b .= '</li>';
+            }
+            $b .= '</ol><p><small>Print code ' . $code . '</small></p>';
+        }
+    }
+    nx_word_send(nx_word_clean($b), $header['title'] . ($copies > 1 ? ' (' . $copies . ' versions)' : ''));
+    exit;
+}
 
 $sr = $staticroot;
 header('Content-Type: text/html; charset=utf-8');
@@ -265,7 +319,7 @@ for ($j = 0; $j < $copies; $j++) {
     if ($intro !== '') echo '<div class="intro">' . Sanitize::outgoingHtml($intro) . '</div>';
     for ($i = 0; $i < $numq; $i++) {
         echo '<div class="q"><div class="n">' . ($i + 1) . '.</div><div class="body">';
-        if ($showpts) echo '<div class="pts">(' . $enc((string) $points[$questions[$i]]) . ' pt' . ($points[$questions[$i]] == 1 ? '' : 's') . ')</div>';
+        if ($showpts) echo '<div class="pts">' . $ptsText($i) . '</div>';
         echo $out[$j][$i][0] . '</div></div>';
     }
     if ($licurl !== '') echo '<p class="lic">License info at: <a href="' . $enc($licurl) . '">' . $enc($licurl) . '</a></p>';
@@ -275,8 +329,7 @@ if ($keys === 'end') {
     for ($j = 0; $j < $copies; $j++) {
         echo '<section class="key"><h2>Answer key — ' . $enc($header['title']) . $enc($form($j)) . '</h2><ol>';
         for ($i = 0; $i < $numq; $i++) {
-            $a = trim(strip_tags($out[$j][$i][1])) === '' ? '— <i>(no single answer: grade by hand)</i>' : Sanitize::outgoingHTML($out[$j][$i][1]);
-            echo '<li>' . $a;
+            echo '<li>' . $keyText($j, $i);
             if ($detsoln && $out[$j][$i][2] !== '') echo '<div class="soln">' . $out[$j][$i][2] . '</div>';
             echo '</li>';
         }

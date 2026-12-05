@@ -3,8 +3,9 @@
 # so the image holds no credentials. Writable directories live on one volume at /data.
 FROM php:8.2-apache
 
+# pandoc makes the Word files of nx's print page (course/nxprintword.php).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libpng-dev libjpeg62-turbo-dev libfreetype6-dev libzip-dev libicu-dev libonig-dev unzip \
+        libpng-dev libjpeg62-turbo-dev libfreetype6-dev libzip-dev libicu-dev libonig-dev unzip pandoc \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" gd mbstring pdo_mysql zip intl \
     # apt's apache2 update re-enables the default event MPM beside the image's prefork;
