@@ -3212,6 +3212,8 @@ class AssessRecord
         $this->assessRecord['score'] = round(array_sum($allAssessVerScores)/count($allAssessVerScores) + 1e-8,1);
       } else if (count($allAssessVerScores) > 0) { // best, last, or by_question
         $this->assessRecord['score'] = round($allAssessVerScores[$this->data['scored_version']] + 1e-8, 1);
+      } else { // imathas-nx: no submitted attempt left (the only one was cleared): nothing counts
+        $this->assessRecord['score'] = 0;
       }
       $this->assessRecord['timeontask'] = $totalTime;
     }
