@@ -11,7 +11,8 @@
  *   POST token=<base64url(json)>.<base64url(hmac-sha256)>
  *
  *   { "action": "withdraw", "courseId": N, "assessmentId": N, "teacherId": N,
- *     "questionIds": [N...], "exp": T }
+ *     "questionIds": [N...], "withdrawType": "full"|"zero"|"groupfull"|"groupzero" (optional,
+ *     for the audit log; nx zeroes the points first for zero credit), "exp": T }
  *     = course/addquestions2.php's "Withdraw" with "full credit" (withdrawtype=full), for
  *       assess2 (ver > 1) assessments: imas_questions.withdrawn=1, every record re-scored with
  *       AssessRecord::withdrawQuestions, and each grade sent to the LMS (held, as assess2
@@ -52,8 +53,8 @@
  *       and addquestionssave.php's text segments (myhtmlawed text, strip_tags page title),
  *       stored as addquestionssave.php stores them: [intro, segment...] as JSON, or the bare
  *       intro when there are no segments. Refused when the item order is no longer the one nx
- *       placed the segments against (the page's lastitemhash). Text changes no score, so a
- *       taken assessment is no different.
+ *       placed the segments against (the page's lastitemhash). Text changes no score; on a
+ *       taken assessment the change is audit-logged, as addassessment2.php logs it.
  *     200 { "changed": ["intro"|"summary", ...] }
  *
  *   { "action": "messages", "courseId": N, "assessmentId": N, "teacherId": N,
@@ -144,7 +145,7 @@ $GLOBALS['courseenddate'] = $courseenddate = (int) $crow['enddate'];
 $GLOBALS['latepasshrs'] = $latepasshrs = max(1, (int) $crow['latepasshrs']);
 
 if ($action === 'withdraw') {
-    // --- course/addquestions2.php, withdrawtype=full, assess2 branch ---
+    // --- course/addquestions2.php, withdrawtype=full (zero: nx set the points to 0 first), assess2 branch ---
     $want = array_values(array_unique(array_filter(array_map('intval', (array) ($payload['questionIds'] ?? [])))));
     if (count($want) === 0) {
         nx_fail(400, 'No questions named.');
@@ -158,12 +159,16 @@ if ($action === 'withdraw') {
         nx_fail(400, 'A question named is not in this assessment.');
     }
     $qidlist = implode(',', $qids);
+    // nx zeroes the points itself before a zero-credit withdraw (addquestions2.php's order of
+    // steps); the type it chose is what the audit log records.
+    $wtype = in_array($payload['withdrawType'] ?? 'full', ['full', 'zero', 'groupfull', 'groupzero'], true)
+        ? $payload['withdrawType'] : 'full';
     $DBH->query("UPDATE imas_questions SET withdrawn=1 WHERE id IN ($qidlist)");
     TeacherAuditLog::addTracking(
         $cid,
         "Assessment Settings Change",
         $aid,
-        array('withdrawquestions' => $qids, 'withdrawtype' => 'full', 'via' => 'imathas-nx')
+        array('withdrawquestions' => $qids, 'withdrawtype' => $wtype, 'via' => 'imathas-nx')
     );
     $poss = array();
     $stm = $DBH->query("SELECT id,points FROM imas_questions WHERE id IN ($qidlist)");
@@ -394,6 +399,21 @@ if ($action === 'text') {
     if (count($changed) > 0) {
         $stm = $DBH->prepare('UPDATE imas_assessments SET intro=?, summary=? WHERE id=? AND itemorder=?');
         $stm->execute([$newintro, $summary, $aid, $arow['itemorder']]);
+        // addassessment2.php logs intro and summary with its other settings once taken.
+        $stm = $DBH->prepare('SELECT COUNT(iar.userid) FROM imas_assessment_records AS iar,imas_students WHERE
+            iar.assessmentid=? AND iar.userid=imas_students.userid AND imas_students.courseid=?');
+        $stm->execute([$aid, $cid]);
+        if ($stm->fetchColumn(0) > 0) {
+            $logged = array();
+            if (in_array('intro', $changed, true)) {
+                $logged['intro'] = ['old' => $cur['intro'], 'new' => $newintro];
+            }
+            if (in_array('summary', $changed, true)) {
+                $logged['summary'] = ['old' => $cur['summary'], 'new' => $summary];
+            }
+            TeacherAuditLog::addTracking($cid, "Assessment Settings Change", $aid,
+                array_merge($logged, ['via' => 'imathas-nx']));
+        }
     }
     echo json_encode(['changed' => $changed]);
     exit;
