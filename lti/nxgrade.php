@@ -55,6 +55,17 @@
  *       taken assessment is no different.
  *     200 { "changed": ["intro"|"summary", ...] }
  *
+ *   { "action": "messages", "courseId": N, "assessmentId": N, "teacherId": N,
+ *     "endmsg": { "type": 0|1, "def": "<html>", "msgs": [ {"score": N, "msg": "<html>"}, ... ],
+ *                 "commonmsg": "<html>" } | null (optional),
+ *     "deffeedbacktext": "<html>" (optional), "exp": T }
+ *     = course/assessendmsg.php's end-of-assessment messages (each through incomingHtml, scores
+ *       kept as whole numbers above 0, highest first, stored serialized as that page stores
+ *       them; null clears them) and addassessment2.php's default feedback text (incomingHtml;
+ *       "" is none). Left out = left as it is. A change to the default feedback on a taken
+ *       assessment is audit-logged as addassessment2.php logs it. Neither changes a score.
+ *     200 { "changed": ["endmsg"|"deffeedbacktext", ...] }
+ *
  *   { "action": "rescore", "courseId": N, "assessmentId": N, "teacherId": N,
  *     "questionId": N, "try": "first"|"last", "exp": T }
  *     = course/gb-rescoreq2.php: after a fix to a question's code, every enrolled student's
@@ -105,7 +116,7 @@ $action = $payload['action'] ?? '';
 $cid = (int) ($payload['courseId'] ?? 0);
 $aid = (int) ($payload['assessmentId'] ?? 0);
 $tid = (int) ($payload['teacherId'] ?? 0);
-if (!in_array($action, ['withdraw', 'override', 'settings', 'question', 'text', 'rescore'], true) || $cid <= 0 || $aid <= 0 || $tid <= 0) {
+if (!in_array($action, ['withdraw', 'override', 'settings', 'question', 'text', 'messages', 'rescore'], true) || $cid <= 0 || $aid <= 0 || $tid <= 0) {
     nx_fail(400, 'Missing or unknown fields.');
 }
 $stm = $DBH->prepare('SELECT ver, defpoints, itemorder FROM imas_assessments WHERE id=? AND courseid=?');
@@ -381,6 +392,80 @@ if ($action === 'text') {
         $stm->execute([$newintro, $summary, $aid, $arow['itemorder']]);
     }
     echo json_encode(['changed' => $changed]);
+    exit;
+}
+
+if ($action === 'messages') {
+    // --- course/assessendmsg.php (end messages) + addassessment2.php (default feedback) ---
+    require_once __DIR__ . '/../includes/htmLawed.php';
+    $stm = $DBH->prepare('SELECT endmsg, deffeedbacktext FROM imas_assessments WHERE id=?');
+    $stm->execute([$aid]);
+    $cur = $stm->fetch(PDO::FETCH_ASSOC);
+    $toset = array();
+    if (array_key_exists('endmsg', $payload)) {
+        $em = $payload['endmsg'];
+        if ($em === null) {
+            $endmsg = '';
+        } else {
+            if (!is_array($em) || !is_array($em['msgs'] ?? []) || count($em['msgs'] ?? []) > 50) {
+                nx_fail(400, 'Bad end messages.');
+            }
+            $out = array();
+            $out['type'] = ((int) ($em['type'] ?? 0) === 1) ? 1 : 0;
+            $out['def'] = Sanitize::incomingHtml((string) ($em['def'] ?? ''));
+            $msgarr = array();
+            foreach ($em['msgs'] ?? [] as $m) {
+                if (!is_array($m)) {
+                    nx_fail(400, 'Bad end messages.');
+                }
+                $key = (int) ($m['score'] ?? 0);
+                if ($key > 0) {
+                    $msgarr[$key] = Sanitize::incomingHtml((string) ($m['msg'] ?? ''));
+                }
+            }
+            krsort($msgarr);
+            $out['msgs'] = $msgarr;
+            $out['commonmsg'] = Sanitize::incomingHtml((string) ($em['commonmsg'] ?? ''));
+            $endmsg = serialize($out);
+        }
+        if ($endmsg !== $cur['endmsg']) {
+            $toset['endmsg'] = $endmsg;
+        }
+    }
+    if (array_key_exists('deffeedbacktext', $payload)) {
+        $deffb = Sanitize::incomingHtml((string) $payload['deffeedbacktext']);
+        if (mb_strlen($deffb) > 512) {
+            nx_fail(400, 'The default feedback is too long: it is kept to 512 characters, HTML included.');
+        }
+        if ($deffb !== $cur['deffeedbacktext']) {
+            $toset['deffeedbacktext'] = $deffb;
+        }
+    }
+    if (count($toset) > 0) {
+        $sets = array();
+        $qarr = array();
+        foreach ($toset as $k => $v) {
+            $sets[] = "$k=:$k";
+            $qarr[":$k"] = $v;
+        }
+        $qarr[':id'] = $aid;
+        $qarr[':cid'] = $cid;
+        $stm = $DBH->prepare('UPDATE imas_assessments SET ' . implode(',', $sets) . ' WHERE id=:id AND courseid=:cid');
+        $stm->execute($qarr);
+        // addassessment2.php logs the default feedback with its other settings once taken;
+        // assessendmsg.php logs nothing.
+        if (isset($toset['deffeedbacktext'])) {
+            $stm = $DBH->prepare('SELECT COUNT(iar.userid) FROM imas_assessment_records AS iar,imas_students WHERE
+                iar.assessmentid=? AND iar.userid=imas_students.userid AND imas_students.courseid=?');
+            $stm->execute([$aid, $cid]);
+            if ($stm->fetchColumn(0) > 0) {
+                TeacherAuditLog::addTracking($cid, "Assessment Settings Change", $aid, array(
+                    'deffeedbacktext' => ['old' => $cur['deffeedbacktext'], 'new' => $toset['deffeedbacktext']],
+                    'via' => 'imathas-nx'));
+            }
+        }
+    }
+    echo json_encode(['changed' => array_keys($toset)]);
     exit;
 }
 
