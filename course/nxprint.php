@@ -265,7 +265,7 @@ echo '<!doctype html><html><head><meta charset="utf-8"><title>' . $enc($header['
 echo '<link rel="stylesheet" href="' . $sr . '/katex/katex.min.css">';
 echo '<script src="' . $sr . '/javascript/jquery.min.js"></script>';
 echo '<script>var AMTcgiloc = "' . ($mathimgurl ?? '') . '";</script>';
-echo '<script src="' . $sr . '/javascript/ASCIIMathTeXImg_min.js?ver=061426"></script>';
+echo '<script src="' . $sr . '/javascript/ASCIIMathTeXImg_min.js?ver=120526"></script>';
 echo '<script src="' . $sr . '/katex/katex.min.js"></script>';
 echo '<script src="' . $sr . '/katex/auto-render.js?v=111025"></script>';
 echo '<script>setupKatexAutoRender();</script>';
