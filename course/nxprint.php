@@ -12,7 +12,8 @@
  * the seeds by the assessment's shuffle flags (bit 2: one seed for every question, bit 4: the
  * same for every student) and each question's fixed seeds; printq2 (displayQuestion with
  * printformat, printfilter, the key from jsparams['ans'], the detailed solution when the
- * question allows it). What is new: a print CODE seeds the random choices, so printing again
+ * question allows it); the assessment's instructions under each header, when nx asks for them
+ * (intro). What is new: a print CODE seeds the random choices, so printing again
  * with the same code gives the same versions and the same key.
  */
 $init_skip_csrfp = true;
@@ -38,7 +39,7 @@ if (!is_array($claims) || ($claims['exp'] ?? 0) < time() || ($claims['purpose'] 
 $aid = (int) ($claims['aid'] ?? 0);
 $cid = (int) ($claims['cid'] ?? 0);
 
-$stm = $DBH->prepare('SELECT itemorder,shuffle,defpoints,name FROM imas_assessments WHERE id=:id AND courseid=:cid');
+$stm = $DBH->prepare('SELECT itemorder,shuffle,defpoints,name,intro FROM imas_assessments WHERE id=:id AND courseid=:cid');
 $stm->execute([':id' => $aid, ':cid' => $cid]);
 $line = $stm->fetch(PDO::FETCH_ASSOC);
 if ($line === false) { http_response_code(404); exit('No such assessment.'); }
@@ -50,6 +51,15 @@ $keys = $_POST['keys'] ?? 'end';          // 'none' | 'end'
 $showpts = !empty($_POST['showpts']);
 $detsoln = !empty($_POST['detsoln']);
 $space = $_POST['space'] ?? 'some';      // 'none' | 'some' | 'lots'
+// The assessment's instructions under each version's header, as printlayoutbare.php prints them
+// (a JSON intro's first element is the instructions; the rest is the text between questions).
+$intro = '';
+if (!empty($_POST['intro'])) {
+    $intro = (string) $line['intro'];
+    $introjson = json_decode($intro, true);
+    if (is_array($introjson)) $intro = is_string($introjson[0] ?? null) ? $introjson[0] : '';
+    if (trim(strip_tags($intro, '<img>')) === '') $intro = '';
+}
 $header = [
     'title' => trim((string) ($_POST['title'] ?? $line['name'])),
     'course' => trim((string) ($_POST['course'] ?? '')),
@@ -232,6 +242,8 @@ $gap = ['none' => '0', 'some' => '1.6in', 'lots' => '3.2in'][$space] ?? '1.6in';
 	.err { color: #b42317; }
 	.code { font-size: 9pt; color: #555; margin-top: 0.6rem; }
 	.lic { font-size: 8pt; color: #555; margin-top: 0.8rem; }
+	.intro { margin-bottom: 1rem; }
+	.intro img { max-width: 100%; }
 	@media print { .bar { display: none; } body { padding: 0; max-width: none; } }
 </style>
 <?php
@@ -249,6 +261,8 @@ for ($j = 0; $j < $copies; $j++) {
         echo '</div>';
     }
     echo '</div>';
+    // HTML as the teacher wrote it, cleaned as the engine shows an intro.
+    if ($intro !== '') echo '<div class="intro">' . Sanitize::outgoingHtml($intro) . '</div>';
     for ($i = 0; $i < $numq; $i++) {
         echo '<div class="q"><div class="n">' . ($i + 1) . '.</div><div class="body">';
         if ($showpts) echo '<div class="pts">(' . $enc((string) $points[$questions[$i]]) . ' pt' . ($points[$questions[$i]] == 1 ? '' : 's') . ')</div>';
