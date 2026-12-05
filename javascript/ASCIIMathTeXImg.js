@@ -649,6 +649,11 @@ function AMTparseSexpr(str) { //parses str and returns [node,tailstr]
 	      return ['{\\left'+symbol.rewriteleftright[0]+result[0]+'\\right'+symbol.rewriteleftright[1]+'}',result[1]];
       } else if (typeof symbol.acc == "boolean" && symbol.acc) {   // accent
 	      //return ['{'+AMTgetTeXsymbol(symbol)+'{'+result[0]+'}}',result[1]];
+	      // Fork: vec over more than one letter (vec(AB), vec(P_1P_2), vec(u+v)) is
+	      // \overrightarrow, whose arrow spans them all; \vec's short arrow sat over the middle.
+	      if (symbol.input == "vec" && AMTmanyLetters(result[0])) {
+	        return ['\\overrightarrow{'+result[0]+'}',result[1]];
+	      }
 	      return [AMTgetTeXsymbol(symbol)+'{'+result[0]+'}',result[1]];
       } else {                        // font change command
 	    return ['{'+AMTgetTeXsymbol(symbol)+'{'+result[0]+'}}',result[1]];
@@ -887,6 +892,31 @@ function AMTparseExpr(str,rightbracket) {
   }
 
   return [newFrag,str];
+}
+
+// Fork: whether TeX names more than one letter, not counting subscripts, superscripts or
+// command names: {A}{B} and {P}_{1}{P}_{2} do; {v}, {F}_{1} and \mathbf{v} do not.
+function AMTmanyLetters(tex) {
+  var s = tex.replace(/\\[a-zA-Z]+/g, ""), out = "", i = 0, d, c;
+  while (i < s.length) {
+    c = s.charAt(i);
+    if ((c == "_" || c == "^") && i + 1 < s.length) {
+      i++;
+      if (s.charAt(i) == "{") {
+        d = 0;
+        do {
+          if (s.charAt(i) == "{") d++; else if (s.charAt(i) == "}") d--;
+          i++;
+        } while (d > 0 && i < s.length);
+      } else {
+        i++;
+      }
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out.replace(/[^A-Za-z]/g, "").length > 1;
 }
 
 function AMTparseAMtoTeX(str) {
