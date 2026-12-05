@@ -101,6 +101,14 @@ if ($numq > 0) {
 $questions = array_values(array_filter($questions, fn($q) => isset($qsid[$q])));
 $numq = count($questions);
 
+// Where these questions' license is: nx's /license/ page (posted by nx with the form), as
+// printlayout.php ends with showlicense.php. The community license asks for it (nx plan §5).
+$licbase = (string) ($_POST['licbase'] ?? '');
+$licurl = '';
+if ($numq > 0 && preg_match('~^https?://[^\s"\'<>]+/license/$~', $licbase)) {
+    $licurl = $licbase . implode('-', array_values(array_unique(array_map(fn($q) => (int) $qsid[$q], $questions))));
+}
+
 // Seeds per version (printlayoutbare's, with rand() drawn from the code).
 $seeds = []; $fixedn = [];
 for ($j = 0; $j < $copies; $j++) {
@@ -223,6 +231,7 @@ $gap = ['none' => '0', 'some' => '1.6in', 'lots' => '3.2in'][$space] ?? '1.6in';
 	.key .soln { font-size: 10.5pt; margin: 0.25rem 0 0.5rem; }
 	.err { color: #b42317; }
 	.code { font-size: 9pt; color: #555; margin-top: 0.6rem; }
+	.lic { font-size: 8pt; color: #555; margin-top: 0.8rem; }
 	@media print { .bar { display: none; } body { padding: 0; max-width: none; } }
 </style>
 <?php
@@ -245,6 +254,7 @@ for ($j = 0; $j < $copies; $j++) {
         if ($showpts) echo '<div class="pts">(' . $enc((string) $points[$questions[$i]]) . ' pt' . ($points[$questions[$i]] == 1 ? '' : 's') . ')</div>';
         echo $out[$j][$i][0] . '</div></div>';
     }
+    if ($licurl !== '') echo '<p class="lic">License info at: <a href="' . $enc($licurl) . '">' . $enc($licurl) . '</a></p>';
     echo '</section>';
 }
 if ($keys === 'end') {
