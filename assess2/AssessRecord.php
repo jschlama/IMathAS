@@ -898,14 +898,25 @@ class AssessRecord
 
   /**
    * Swap assess version to last
+   * @param  int $aver  The assessment version to move
+   * @return boolean    true if it moved
    */
   public function setAssessVerAsLast($aver) {
     $this->parseData();
+    // imathas-nx: say whether anything moved. gbsetlast.php writes its "Change Grades" audit
+    // entry only when this returns something, and it returned nothing, so the move was never
+    // logged. An attempt that isn't there, or is already last, moves nothing.
+    if (!isset($this->data['assess_versions'][$aver]) ||
+      $aver >= count($this->data['assess_versions']) - 1
+    ) {
+      return false;
+    }
     $vertomove = $this->data['assess_versions'][$aver];
     array_splice($this->data['assess_versions'], $aver, 1);
     array_push($this->data['assess_versions'], $vertomove);
     // recalculate score; don't need to rescore individual questions
     $this->reTotalAssess([]);
+    return true;
   }
 
   /**
