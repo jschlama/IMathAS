@@ -14,7 +14,8 @@
  *     "questionIds": [N...], "exp": T }
  *     = course/addquestions2.php's "Withdraw" with "full credit" (withdrawtype=full), for
  *       assess2 (ver > 1) assessments: imas_questions.withdrawn=1, every record re-scored with
- *       AssessRecord::withdrawQuestions, and each grade sent to the LMS.
+ *       AssessRecord::withdrawQuestions, and each grade sent to the LMS (held, as assess2
+ *       holds it, while the scores wait to be released).
  *     200 { "withdrawn": [qid...], "records": n }
  *
  *   { "action": "override", "courseId": N, "assessmentId": N, "teacherId": N,
@@ -178,15 +179,18 @@ if ($action === 'withdraw') {
     while ($row = $stm->fetch(PDO::FETCH_ASSOC)) {
         $assess_record = new AssessRecord($DBH, $assess_info, false);
         $assess_record->setRecord($row);
-        $updatedScore = $assess_record->withdrawQuestions($poss);
+        $assess_record->withdrawQuestions($poss);
         $assess_record->saveRecordIfNeeded();
+        // The new grade goes as the rescore action sends it: through updateLTIscore, which holds
+        // it while the assessment's scores wait to be released (scoresingb 'manual', status2).
+        // addquestions2.php calls calcandupdateLTIgrade here, which ignores that hold, so a
+        // withdrawal sent every held grade to the LMS early; nx's "at the due date" and "when I
+        // release" grade modes rely on the hold. Before the practice pass: it reads the scored
+        // total that withdrawQuestions just re-totalled.
+        $assess_record->updateLTIscore(true, false);
         $assess_record->setInPractice(true);
         $assess_record->withdrawQuestions($poss);
         $assess_record->saveRecordIfNeeded();
-        if (strlen($row['lti_sourcedid']) > 1) {
-            require_once __DIR__ . '/../includes/ltioutcomes.php';
-            calcandupdateLTIgrade($row['lti_sourcedid'], $aid, $row['userid'], $updatedScore, true, -1, false);
-        }
         $n++;
     }
     $DBH->commit();

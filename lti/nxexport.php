@@ -51,10 +51,15 @@ $breadcrumbbase = '';
 $_GET['cid'] = $cid;
 $_POST['export'] = 1;
 // Only the choices nx offers ride through; everything else the stock page could take stays off.
+// The gradebook setup and the course settings are ticked by default on the stock page: without
+// the gradebook setup, every assessment's category is exported as 0 (Default), and an import
+// can't bring the categories back.
 $picked = $_POST['checked'] ?? [];
 $_POST = [
     'export' => 1,
     'checked' => is_array($picked) ? array_values(array_map('strval', $picked)) : [],
+    'exportgbsetup' => !empty($_POST['exportgbsetup']) ? 1 : null,
+    'exportcourseopt' => !empty($_POST['exportcourseopt']) ? 1 : null,
     'excludecopyright' => !empty($_POST['excludecopyright']) ? 1 : null,
     'excludenc' => !empty($_POST['excludenc']) ? 1 : null
 ];

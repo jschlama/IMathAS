@@ -171,8 +171,11 @@ if ($role === 'instructor') {
     $stm->execute([$userid, $courseid]);
     $srow = $stm->fetch(PDO::FETCH_ASSOC);
     if ($srow === false) {
-        $DBH->prepare('INSERT INTO imas_students (userid,courseid,section,lticourseid) VALUES (?,?,?,?)')
-            ->execute([$userid, $courseid, $section ?? '', $lticourseid]);
+        // With the course's default LatePasses, as the stock launch enrols (lti/Database.php,
+        // the imas_students insert in its enrolment).
+        $DBH->prepare('INSERT INTO imas_students (userid,courseid,section,latepass,lticourseid)
+            SELECT ?,?,?,deflatepass,? FROM imas_courses WHERE id=?')
+            ->execute([$userid, $courseid, $section ?? '', $lticourseid, $courseid]);
     } else {
         if ($lticourseid > 0 && (int) $srow['lticourseid'] !== $lticourseid) {
             $DBH->prepare('UPDATE imas_students SET lticourseid=? WHERE id=?')->execute([$lticourseid, $srow['id']]);
