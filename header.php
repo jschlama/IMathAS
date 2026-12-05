@@ -106,7 +106,7 @@ if ((isset($useeditor) && $_SESSION['useed']==1) || // using editor
 		echo 'var mathbg = "dark";';
 	}
 	echo '</script>';
-	echo "<script src=\"$staticroot/javascript/ASCIIMathTeXImg_min.js?ver=061426\"></script>\n";
+	echo "<script src=\"$staticroot/javascript/ASCIIMathTeXImg_min.js?ver=120526\"></script>\n";
 }
 if (!isset($_SESSION['mathdisp'])) {
 	echo '<script>var AMnoMathML = true;var ASnoSVG = true;var AMisGecko = 0;var AMnoTeX = false;var mathRenderer="none";</script>';

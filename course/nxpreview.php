@@ -244,7 +244,7 @@ echo '<link rel="stylesheet" type="text/css" href="' . $sr . '/mathquill/mqedito
 // mathparser + ASCIIsvg (graphdisp=1) load too. All before assess2supp.js runs initq.
 echo '<script src="' . $sr . '/javascript/jquery.min.js"></script>';
 echo '<script>var AMTcgiloc = "' . ($mathimgurl ?? '') . '";</script>';
-echo '<script src="' . $sr . '/javascript/ASCIIMathTeXImg_min.js?ver=061426"></script>';
+echo '<script src="' . $sr . '/javascript/ASCIIMathTeXImg_min.js?ver=120526"></script>';
 echo '<script src="' . $sr . '/katex/katex.min.js"></script>';
 echo '<link rel="stylesheet" href="' . $sr . '/katex/katex.min.css">';
 echo '<script src="' . $sr . '/katex/auto-render.js?v=111025"></script>';

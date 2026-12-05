@@ -1189,6 +1189,10 @@ input.gle-cell:focus { background: var(--blue-dim); }
   box-shadow: 0 8px 28px rgba(0,0,0,0.14); z-index: 20;
   padding: 12px 14px; display: none; min-width: 200px;
   font-family: var(--font); font-size: 12px;
+  /* Never taller than the graph: in a short one (a question's) it scrolls,
+     so Polar Grid, the view buttons and Apply / Close stay reachable. */
+  box-sizing: border-box; max-height: calc(100% - 16px);
+  overflow-y: auto; overscroll-behavior: contain;
 }
 .graph-settings.open { display: block; }
 .gs-title {
@@ -7776,6 +7780,9 @@ const Graph = {
       // PAGE's, as on an embedded map, or a student scrolling the question
       // zoomed the graph instead. Ctrl + scroll and a trackpad pinch (which
       // the browser sends as a ctrl wheel) still zoom; so do the + / − buttons.
+      // A scroll over the window settings is the panel's own (it scrolls when
+      // it is taller than the graph): no zoom, no hint.
+      if (e.target.closest && e.target.closest('.graph-settings')) return;
       if (window._kalcScrollPage && !e.ctrlKey && !e.metaKey) { this._scrollZoomHint(); return; }
       e.preventDefault(); this.onWheel(e);
     }, { passive: false });
