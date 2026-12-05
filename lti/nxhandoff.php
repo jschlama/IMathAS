@@ -155,6 +155,9 @@ if ($userid === false) {
     $DBH->prepare('INSERT INTO imas_ltiusers (userid,ltiuserid,org) VALUES (?,?,?)')->execute([$userid, $sub, $org]);
 }
 $userid = (int) $userid;
+// A launch is a visit (finishlogin.php: set_user_lastaccess). The admin's clean-up of old
+// students goes by this date.
+$DBH->prepare('UPDATE imas_users SET lastaccess=? WHERE id=?')->execute([time(), $userid]);
 
 // Enrol: a learner in imas_students, an instructor in imas_teachers (only if not already).
 // Launch mode only — see the two-mode note at the top of this file.
