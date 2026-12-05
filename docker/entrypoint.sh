@@ -52,6 +52,14 @@ error_reporting(E_ALL & ~E_NOTICE & ~E_DEPRECATED);
 // host parts — here ".railway.app", a public suffix the browser refuses, so the session
 // cookie is dropped and every login bounces back to the login page.
 \$CFG['GEN']['domainlevel'] = 0;
+// Grades to the LMS go through IMathAS's queue (imas_ltiqueue) when NX_GRADE_QUEUE_CODE is set:
+// a failed send is retried for about 12 hours, and one that still fails is kept for nx to list.
+// nx, holding the same code, runs admin/processltiqueue.php?authcode=... every minute. Unset,
+// each grade is sent at once and not retried.
+if (getenv('NX_GRADE_QUEUE_CODE')) {
+  \$CFG['LTI']['usequeue'] = true;
+  \$CFG['LTI']['authcode'] = getenv('NX_GRADE_QUEUE_CODE');
+}
 try {
   \$DBH = new PDO("mysql:host=${DB_HOST};port=${DB_PORT};dbname=${DB_NAME}", \$dbusername, \$dbpassword);
   \$DBH->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_WARNING);
