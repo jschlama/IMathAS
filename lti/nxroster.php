@@ -88,6 +88,7 @@ $db = new Imathas_LTI_Database($DBH);
 $scope = 'https://purl.imsglobal.org/spec/lti-nrps/scope/contextmembership.readonly';
 
 $out = [];
+$beforeByOrg = [];
 foreach ($contexts as $c) {
     $platformId = (int) ($c['platformId'] ?? 0);
     $contextId = (string) ($c['contextId'] ?? '');
@@ -148,14 +149,19 @@ foreach ($contexts as $c) {
         $data['members'] = $members;
 
         // Who of this course was linked to this platform before the pull: update_roster's
-        // own query, with the user ids nx works in.
-        $stm = $DBH->prepare('SELECT istu.id, istu.userid FROM imas_students AS istu
-            JOIN imas_ltiusers AS ilu ON ilu.userid=istu.userid AND ilu.org=? WHERE istu.courseid=?');
-        $stm->execute([$org, $cid]);
-        $before = [];
-        while ($row = $stm->fetch(PDO::FETCH_ASSOC)) {
-            $before[(int) $row['id']] = (int) $row['userid'];
+        // own query, with the user ids nx works in. Read once per platform, before its first
+        // Canvas course: a student an earlier Canvas course of this pull enrolled is in that
+        // roster, not missing from this one.
+        if (!isset($beforeByOrg[$org])) {
+            $stm = $DBH->prepare('SELECT istu.id, istu.userid FROM imas_students AS istu
+                JOIN imas_ltiusers AS ilu ON ilu.userid=istu.userid AND ilu.org=? WHERE istu.courseid=?');
+            $stm->execute([$org, $cid]);
+            $beforeByOrg[$org] = [];
+            while ($row = $stm->fetch(PDO::FETCH_ASSOC)) {
+                $beforeByOrg[$org][(int) $row['id']] = (int) $row['userid'];
+            }
         }
+        $before = $beforeByOrg[$org];
 
         $localcourse = LTI\LTI_Localcourse::new(['id' => (int) $link['id'], 'courseid' => $cid]);
         list($added, $notfound) = $db->update_roster($data, $localcourse, $platformId);
