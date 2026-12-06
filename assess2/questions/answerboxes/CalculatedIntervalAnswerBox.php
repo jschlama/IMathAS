@@ -56,17 +56,17 @@ class CalculatedIntervalAnswerBox implements AnswerBox
         }
 
         if (in_array('inequality', $ansformats)) {
-            $tip = sprintf(_('Enter your answer using inequality notation.  Example: 3 &lt;= %s &lt; 4'), $variables) . " <br/>";
-            $tip .= sprintf(_('Use or to combine intervals.  Example: %s &lt; 2 or %s &gt;= 3'), $variables, $variables) . "<br/>";
+            $tip = _('Enter your answer using inequality notation.') . ' ' . _('Example:') . ' ' . tipExample("3 <= $variables < 4") . " <br/>";
+            $tip .= sprintf(_('Use %s to combine intervals.'), tipKeys('or')) . ' ' . _('Example:') . ' ' . tipExample("$variables < 2 or $variables >= 3") . "<br/>";
             $tip .= _('Enter <i>all real numbers</i> for solutions of that type') . "<br/>";
             $shorttip = _('Enter an interval using inequalities');
         } else {
-            $tip = _('Enter your answer using interval notation.  Example: [2,5)') . " <br/>";
+            $tip = _('Enter your answer using interval notation.') . ' ' . _('Example:') . ' ' . tipExample('[2,5)') . " <br/>";
             if (in_array('list', $ansformats)) {
-                $tip .= _('Separate intervals by a comma.  Example: (-oo,2],[4,oo)') . "<br/>";
+                $tip .= _('Separate intervals by a comma.') . ' ' . _('Example:') . ' ' . tipExample('(-oo,2],[4,oo)') . "<br/>";
                 $shorttip = _('Enter a list of intervals using interval notation');
             } else {
-                $tip .= _('Use U for union to combine intervals.  Example: (-oo,2] U [4,oo)') . "<br/>";
+                $tip .= sprintf(_('Use %s for union to combine intervals.'), tipKeys('U')) . ' ' . _('Example:') . ' ' . tipExample('(-oo,2] U [4,oo)', '(-oo,2] uu [4,oo)') . "<br/>";
                 $shorttip = _('Enter an interval using interval notation');
             }
 

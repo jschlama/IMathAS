@@ -60,7 +60,7 @@ class CalculatedMatrixAnswerBox implements AnswerBox
         if (!empty($answersize)) {
             if ($anstype === 'algmatrix') {
                 $shorttip = _('Enter an algebraic expression');
-                $tip = _('Enter each element of the matrix as an algebraic expression. Example: 3x^2, x/5, (a+b)/c');
+                $tip = _('Enter each element of the matrix as an algebraic expression.') . ' ' . _('Example:') . ' ' . tipExample('3x^2, x/5, (a+b)/c');
             } else {
                 list($tip, $shorttip) = formathint(_('each element of the matrix'), $ansformats, ($reqdecimals !== '') ? $reqdecimals : null, $anstype, false, true);
             }

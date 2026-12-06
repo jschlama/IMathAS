@@ -112,7 +112,7 @@ class NumberAnswerBox implements AnswerBox
             }
         }
         if (!in_array('nosoln', $ansformats) && !in_array('nosolninf', $ansformats)) {
-            $tip .= _('Enter DNE for Does Not Exist, oo for Infinity');
+            $tip .= sprintf(_('Enter %s for Does Not Exist, %s for infinity (%s)'), tipKeys('DNE'), tipKeys('oo'), '`oo`');
         }
         if ($reqdecimals !== '') {
             list($reqdecimals, $exactreqdec, $reqdecoffset, $reqdecscoretype) = parsereqsigfigs($reqdecimals);

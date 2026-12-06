@@ -67,10 +67,10 @@ class CalculatedComplexAnswerBox implements AnswerBox
 
         if (in_array('generalcomplex', $ansformats)) {
             if ($isListAnswer) {
-                $tip = _('Enter your answer as a list of complex expressions.  Example: 2+5i,e^(2i)') . "<br/>";
+                $tip = _('Enter your answer as a list of complex expressions.') . ' ' . _('Example:') . ' ' . tipExample('2+5i, e^(2i)') . "<br/>";
                 $shorttip = _('Enter a list of complex expressions');
             } else {
-                $tip = _('Enter your answer as a complex expression.  Example: 5e^(2i)') . "<br/>";
+                $tip = _('Enter your answer as a complex expression.') . ' ' . _('Example:') . ' ' . tipExample('5e^(2i)') . "<br/>";
                 $shorttip = _('Enter a complex expression');
             }
         } else {

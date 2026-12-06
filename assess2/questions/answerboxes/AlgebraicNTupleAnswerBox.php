@@ -69,35 +69,35 @@ class AlgebraicNTupleAnswerBox implements AnswerBox
         }
 
         if ($displayformat == 'point') {
-            $tip = sprintf(_('Enter your answer as an algebraic point.  Example: (%s)'), $pts[0]) . "<br/>";
+            $tip = _('Enter your answer as an algebraic point.') . ' ' . _('Example:') . ' ' . tipExample('(' . $pts[0] . ')') . "<br/>";
             $shorttip = _('Enter an algebraic point');
         } else if ($displayformat == 'pointlist') {
-            $tip = sprintf(_('Enter your answer a list of algebraic points separated with commas.  Example: (%s), (%s)'), $pts[0], $pts[1]) . "<br/>";
+            $tip = _('Enter your answer a list of algebraic points separated with commas.') . ' ' . _('Example:') . ' ' . tipExample('(' . $pts[0] . '), (' . $pts[1] . ')') . "<br/>";
             $shorttip = _('Enter a list of algebraic points');
         } else if ($displayformat == 'vector') {
-            $tip = sprintf(_('Enter your answer as an algebraic vector.  Example: &lt;%s&gt;'), $pts[0]) . "<br/>";
+            $tip = _('Enter your answer as an algebraic vector.') . ' ' . _('Example:') . ' ' . tipExample('<' . $pts[0] . '>', '<<' . $pts[0] . '>>') . "<br/>";
             $shorttip = _('Enter an algebraic vector');
         } else if ($displayformat == 'vectorlist') {
-            $tip = sprintf(_('Enter your answer a list of algebraic vectors separated with commas.  Example: &lt;%s&gt;, &lt;%s&gt;'), $pts[0], $pts[1]) . "<br/>";
+            $tip = _('Enter your answer a list of algebraic vectors separated with commas.') . ' ' . _('Example:') . ' ' . tipExample('<' . $pts[0] . '>, <' . $pts[1] . '>', '<<' . $pts[0] . '>>, <<' . $pts[1] . '>>') . "<br/>";
             $shorttip = _('Enter a list of algebraic vectors');
         } else if ($displayformat == 'set') {
-            $tip = _('Enter your answer as a set of algebraic expressions.  Example: {x,x^2,3x}') . "<br/>";
+            $tip = _('Enter your answer as a set of algebraic expressions.') . ' ' . _('Example:') . ' ' . tipExample('{x,x^2,3x}') . "<br/>";
             $shorttip = _('Enter an algebraic set');
         } else if ($displayformat == 'setlist') {
-            $tip = _('Enter your answer as a list of sets separated with commas.  Example: {x,3,x^2},{2x,5}') . "<br/>";
+            $tip = _('Enter your answer as a list of sets separated with commas.') . ' ' . _('Example:') . ' ' . tipExample('{x,3,x^2},{2x,5}') . "<br/>";
             $shorttip = _('Enter a list of algebraic sets');
         } else if ($displayformat == 'list') {
-            $tip = sprintf(_('Enter your answer as a list of n-tuples of algebraic expressions separated with commas: Example: (%s),(%s)'), $pts[0], $pts[1]) . "<br/>";
+            $tip = _('Enter your answer as a list of n-tuples of algebraic expressions separated with commas.') . ' ' . _('Example:') . ' ' . tipExample('(' . $pts[0] . '),(' . $pts[1] . ')') . "<br/>";
             $shorttip = _('Enter a list of algebraic n-tuples');
         } else {
-            $tip = sprintf(_('Enter your answer as an n-tuple of algebraic expressions.  Example: (%s)'), $pts[0]) . "<br/>";
+            $tip = _('Enter your answer as an n-tuple of algebraic expressions.') . ' ' . _('Example:') . ' ' . tipExample('(' . $pts[0] . ')') . "<br/>";
             $shorttip = _('Enter an algebraic n-tuple');
         }
         if (in_array('generalcomplex', $ansformats)) {
             $tip .= _('Your answer can contain complex numbers.') . '<br/>';
         }
         if (!in_array('nosoln', $ansformats) && !in_array('nosolninf', $ansformats)) {
-            $tip .= _('Enter DNE for Does Not Exist');
+            $tip .= sprintf(_('Enter %s for Does Not Exist'), tipKeys('DNE'));
         }
 
         if (empty($variables)) {$variables = "x";}
