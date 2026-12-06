@@ -103,6 +103,12 @@ function showehdd(eln,shorttip,qn) {
 		var offset = jQuery(el).offset();
 		document.getElementById("ehddtext").innerHTML = shorttip;
 		document.getElementById("eh").innerHTML = document.getElementById("tips"+qn).innerHTML;
+		// A tip's examples are `math` (tipExample in TipFormat.php): typeset them as
+		// the page typesets its own (MathJax or KaTeX both define rendermathnode).
+		if (typeof rendermathnode === "function") {
+			if (shorttip.indexOf("`") !== -1) { rendermathnode(document.getElementById("ehddtext")); }
+			if (document.getElementById("eh").innerHTML.indexOf("`") !== -1) { rendermathnode(document.getElementById("eh")); }
+		}
 		ehdd.style.display = "block";
 		//ehdd.style.left = p[0] + "px";
 		//ehdd.style.top = (p[1] - ehdd.offsetHeight) + "px";

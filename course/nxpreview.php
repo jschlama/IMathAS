@@ -224,7 +224,7 @@ $scripts = [
     "$sr/javascript/drawing.js?v=041920",
     "$sr/javascript/general.js",
     "$sr/javascript/AMhelpers2.js?v=071122",
-    "$sr/javascript/eqntips.js?v=041920",
+    "$sr/javascript/eqntips.js?v=20261205",
     "$sr/mathquill/AMtoMQ.js?v=071122",
     "$sr/mathquill/mqeditor.js?v=021121",
     "$sr/mathquill/mqedlayout.js?v=071122",

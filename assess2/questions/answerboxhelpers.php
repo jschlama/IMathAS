@@ -21,6 +21,33 @@ function ltrimzero($v,$k) {
 	return ltrim($v, ' 0');
 }
 
+/**
+ * An answer-entry tip's example, shown two ways (John, 2026-12-05: the tips printed raw
+ * input like (-oo,2] U [4,oo) and x^2): the math as it reads, typeset from backticks
+ * (eqntips.js showehdd calls rendermathnode, which MathJax and KaTeX pages both define),
+ * then the keys to type in a code box.
+ *
+ *   tipExample('(-oo,2] U [4,oo)', '(-oo,2] uu [4,oo)')
+ *     -> `(-oo,2] uu [4,oo)` (type <code>(-oo,2] U [4,oo)</code>)
+ *
+ * $typed is plain text (escaped here); $math is AsciiMath, the typed text when null.
+ * A backtick in either is dropped: it would end the math early.
+ */
+function tipExample($typed, $math = null) {
+    $math = str_replace('`', '', $math === null ? $typed : $math);
+    $typed = htmlspecialchars(str_replace('`', '', $typed), ENT_QUOTES);
+    return '`' . $math . '` (' . _('type') . ' ' . tipKeys($typed, true) . ')';
+}
+
+/** Keys to type, in a code box: tipKeys('oo') -> <code>oo</code>. $escaped: already HTML. */
+function tipKeys($typed, $escaped = false) {
+    if (!$escaped) {
+        $typed = htmlspecialchars($typed, ENT_QUOTES);
+    }
+    return '<code style="font-family:monospace;padding:0 .25em;border-radius:3px;background:rgba(127,127,127,.15);white-space:nowrap">'
+        . $typed . '</code>';
+}
+
 function formathint($eword,$ansformats,$reqdecimals,$calledfrom, $islist=false,$doshort=false) {
 	$tip = '';
 	$shorttip = '';
@@ -84,10 +111,10 @@ function formathint($eword,$ansformats,$reqdecimals,$calledfrom, $islist=false,$
 		$tip .= sprintf(_('Enter %s as in scientific notation.  Example: 3*10^2 = 3 &middot; 10<sup>2</sup>'), $eword);
 		$shorttip = $islist?sprintf(_('Enter a %s of numbers using scientific notation'), $listtype):_('Enter a number using scientific notation');
 	} else if (in_array('generalcomplex',$ansformats)) {
-		$tip .= sprintf(_('Enter %s as a complex number (like 2+3i) or as a calculation (like e^(3i))'), $eword);
+		$tip .= sprintf(_('Enter %s as a complex number (like 2+3i) or as a calculation, like %s'), $eword, tipExample('e^(3i)'));
 		$shorttip = $islist?sprintf(_('Enter a %s of mathematical expressions'), $listtype):_('Enter a mathematical expression');
     } else {
-		$tip .= sprintf(_('Enter %s as a number (like 5, -3, 2.2172) or as a calculation (like 5/3, 2^3, 5+4)'), $eword);
+		$tip .= sprintf(_('Enter %s as a number (like 5, -3, 2.2172) or as a calculation, like %s'), $eword, tipExample('5/3, 2^3, 5+4'));
 		$shorttip = $islist?sprintf(_('Enter a %s of mathematical expressions'), $listtype):_('Enter a mathematical expression');
 	}
 	if ((in_array('fraction',$ansformats) || in_array('reducedfraction',$ansformats)) && !in_array('allowmixed',$ansformats)) {
@@ -96,12 +123,12 @@ function formathint($eword,$ansformats,$reqdecimals,$calledfrom, $islist=false,$
 	}
 	if (!in_array('nosoln',$ansformats) && !in_array('nosolninf',$ansformats)) {
 		if ($calledfrom == 'calcinterval') {
-			$tip .= "<br/>" . _('Enter DNE for an empty set. Use oo to enter Infinity.');
+			$tip .= "<br/>" . sprintf(_('Enter %s for an empty set.'), tipKeys('DNE')) . ' ' . sprintf(_('Use %s to enter infinity, %s.'), tipKeys('oo'), '`oo`');
 		} else if ($calledfrom != 'calcmatrix') {
-			$tip .= "<br/>" . _('Enter DNE for Does Not Exist, oo for Infinity');
+			$tip .= "<br/>" . sprintf(_('Enter %s for Does Not Exist, %s for infinity (%s)'), tipKeys('DNE'), tipKeys('oo'), '`oo`');
 		}
 	} else if ($calledfrom == 'calcinterval') {
-		$tip .= "<br/>" . _('Use oo to enter Infinity.');
+		$tip .= "<br/>" . sprintf(_('Use %s to enter infinity, %s.'), tipKeys('oo'), '`oo`');
 	}
 	if (in_array('nodecimal',$ansformats)) {
 		$tip .= "<br/>" . _('Decimal values are not allowed');

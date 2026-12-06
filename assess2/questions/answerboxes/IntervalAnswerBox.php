@@ -59,12 +59,12 @@ class IntervalAnswerBox implements AnswerBox
             $shorttip = _('Adjust the sliders');
         } else {
 
-            $tip = _('Enter your answer using interval notation.  Example: [2.1,5.6172)') . " <br/>";
-            $tip .= _('Use U for union to combine intervals.  Example: (-oo,2] U [4,oo)') . "<br/>";
+            $tip = _('Enter your answer using interval notation.') . ' ' . _('Example:') . ' ' . tipExample('[2.1,5.6172)') . " <br/>";
+            $tip .= sprintf(_('Use %s for union to combine intervals.'), tipKeys('U')) . ' ' . _('Example:') . ' ' . tipExample('(-oo,2] U [4,oo)', '(-oo,2] uu [4,oo)') . "<br/>";
             if (!in_array('nosoln', $ansformats) && !in_array('nosolninf', $ansformats)) {
-                $tip .= _('Enter DNE for an empty set. Use oo to enter Infinity.');
+                $tip .= sprintf(_('Enter %s for an empty set.'), tipKeys('DNE')) . ' ' . sprintf(_('Use %s to enter infinity, %s.'), tipKeys('oo'), '`oo`');
             } else {
-                $tip .= _('Use oo to enter Infinity.');
+                $tip .= sprintf(_('Use %s to enter infinity, %s.'), tipKeys('oo'), '`oo`');
             }
             if ($reqdecimals !== '') {
                 list($reqdecimals, $exactreqdec, $reqdecoffset, $reqdecscoretype) = parsereqsigfigs($reqdecimals);
