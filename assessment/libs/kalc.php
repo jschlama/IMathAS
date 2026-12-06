@@ -297,11 +297,20 @@ function kalc_marker($g, $expr, $opts = array()) {
 //   labels  ["A","B",...] drawn beside the points
 //   size    the dot's radius in px (default 7); coords  true labels every point
 //           with its coordinates (otherwise only the one being dragged)
+//   place   "click": no point is on the graph until the student clicks it there
+//           (then it drags as well); a click on a point picks it, and once all
+//           are down a click moves the picked one. points may then be just how
+//           many: 2. A kept answer arrives placed.
+//   line    true draws the line through the first two points ("graph a line")
+//   fixed   [0,...] the points that are GIVEN (the A of "the line through A"):
+//           drawn where they start, never moved, no answer part
 // Nothing is written until a point moves: an untouched point is an unanswered
 // part, which getstuans reads as null.
 function kalc_points($g, $points, $opts = array()) {
     if (!is_array($g) || empty($g['kalc'])) { echo 'kalc_points: pass the graph from kalc_graph. '; return $g; }
     if (!is_array($opts)) { $opts = array(); }
+    $click = isset($opts['place']) && $opts['place'] === 'click';
+    if ($click && is_numeric($points)) { $points = array_fill(0, max(1, min(20, (int) $points)), array(0, 0)); }
     if (!is_array($points)) { echo 'kalc_points: points is [[x,y],...]. '; return $g; }
     $named = array('blue' => '#2563eb', 'red' => '#dc2626', 'green' => '#16a34a', 'purple' => '#7c3aed',
         'gold' => '#ca8a04', 'black' => '#111827', 'orange' => '#ea580c', 'pink' => '#db2777',
@@ -314,6 +323,8 @@ function kalc_points($g, $points, $opts = array()) {
     $colors = isset($opts['color']) ? $opts['color'] : null;
     $labels = isset($opts['labels']) && is_array($opts['labels']) ? array_values($opts['labels']) : array();
     $parts = isset($opts['parts']) && is_array($opts['parts']) ? array_values($opts['parts']) : null;
+    $fixed = isset($opts['fixed']) && is_array($opts['fixed']) ? array_map('intval', $opts['fixed']) : array();
+    $own = 0; // the student's points count off the parts, given points take none
     $pts = array();
     foreach (array_values($points) as $i => $p) {
         if (!is_array($p) || count($p) < 2) { echo "kalc_points: point $i is not [x,y]. "; continue; }
@@ -326,12 +337,15 @@ function kalc_points($g, $points, $opts = array()) {
             if ($cc === null) { echo "kalc_points: unknown color \"$c\". "; } else { $pt['color'] = $cc; }
         }
         if (isset($labels[$i]) && $labels[$i] !== '') { $pt['label'] = (string) $labels[$i]; }
-        $pn = $parts !== null ? ($parts[$i] ?? $i) : $i;
+        if (in_array($i, $fixed, true)) { $pt['fixed'] = true; $pts[] = $pt; continue; }
+        $pn = $parts !== null ? ($parts[$own] ?? $own) : $own;
+        $own++;
         $pt['qn'] = _kalc_qnid($g['thisq'], $pn);
         if (isset($opts['kept'])) {
             $k = trim((string) _kalc_stuans($opts['kept'], $g['thisq'], max(0, (int) $pn)));
             if (preg_match('/^\(\s*(-?[0-9.]+(?:e-?[0-9]+)?)\s*,\s*(-?[0-9.]+(?:e-?[0-9]+)?)\s*\)$/i', $k, $mm)) {
                 $pt['x'] = (float) $mm[1]; $pt['y'] = (float) $mm[2];
+                if ($click) { $pt['placed'] = true; }
             }
         }
         $pts[] = $pt;
@@ -343,6 +357,8 @@ function kalc_points($g, $points, $opts = array()) {
     $fp = array('points' => $pts, 'xSnap' => (string) ($snap[0] ?? 1), 'ySnap' => (string) ($snap[1] ?? $snap[0] ?? 1));
     $fp['pointSize'] = (isset($opts['size']) && is_numeric($opts['size'])) ? max(3, min(14, (float) $opts['size'])) : 7;
     if (isset($opts['coords'])) { $fp['coords'] = _kalc_bool($opts['coords']); }
+    if ($click) { $fp['place'] = 'click'; }
+    if (isset($opts['line']) && _kalc_bool($opts['line'])) { $fp['line'] = true; }
     $g['points'] = $fp;
     return $g;
 }

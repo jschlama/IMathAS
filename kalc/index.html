@@ -13686,7 +13686,8 @@ setTimeout(() => DataLists.updateAllUI(), 50);
 
     // ─── Handle click on canvas ───
     handleClick(mx, my, w, h) {
-      if (this.locked || this.mode === 'marker' || this.mode === 'points') return;
+      if (this.locked || this.mode === 'marker') return;
+      if (this.mode === 'points') { this.placeClick(mx, my, w, h); return; }
       const raw = this.screenToMath(mx, my, w, h);
       const pt = { x: this.snap(raw.x, 'x'), y: this.snap(raw.y, 'y') };
 
@@ -13728,12 +13729,9 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         // the point drawn on top (the last) is picked up first, so a stack
         // comes apart one point at a time
         const f = this.free;
-        for (let i = f.pts.length - 1; i >= 0; i--) {
-          const sx = (f.pts[i].x - Graph.xMin) / (Graph.xMax - Graph.xMin) * w;
-          const sy = (Graph.yMax - f.pts[i].y) / (Graph.yMax - Graph.yMin) * h;
-          if (Math.hypot(sx - mx, sy - my) < Math.max(SNAP_RADIUS, f.size + 6)) { this._dragging = i; Graph.render(); return true; }
-        }
-        return false;
+        const i = this._freeHit(mx, my, w, h);
+        if (i < 0) return false;
+        this._dragging = i; f.active = i; Graph.render(); return true;
       }
       // Check each point
       for (let i = 0; i < this.points.length; i++) {
@@ -14303,6 +14301,12 @@ setTimeout(() => DataLists.updateAllUI(), 50);
           x, y,
           color: p.color ? (resolveSketchColor(p.color) || p.color) : null,
           label: p.label != null ? String(p.label).slice(0, 3) : '',
+          // place: 'click' — a point is not on the graph until the student
+          // clicks it there (a kept answer arrives placed)
+          placed: cfg.place === 'click' ? (p.placed === true || p.fixed === true) : true,
+          // fixed: a given point (the A of "the line through A"): drawn, never
+          // grabbed, picked, moved or reported
+          fixed: p.fixed === true,
         });
       });
       if (!pts.length) return false;
@@ -14319,6 +14323,9 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         size: Math.max(3, Math.min(14, Number(cfg.pointSize) || 7)),
         coords: cfg.coords === true,
         replyTo: cfg.replyTo || null,
+        click: cfg.place === 'click',
+        line: cfg.line === true,
+        active: -1,
       };
       this.hideTrace = true;
       Graph.render();
@@ -14331,9 +14338,20 @@ setTimeout(() => DataLists.updateAllUI(), 50);
       const ink = (style.getPropertyValue('--tx') || '').trim() || '#1f2937';
       const halo = (style.getPropertyValue('--sf') || '').trim() || '#ffffff';
       const stacks = new Map();
-      f.pts.forEach((p) => { const k = p.x + ',' + p.y; stacks.set(k, (stacks.get(k) || 0) + 1); });
+      f.pts.forEach((p) => { if (!p.placed) return; const k = p.x + ',' + p.y; stacks.set(k, (stacks.get(k) || 0) + 1); });
       ctx.save();
+      // line: true — the line through the first two points once both are down
+      const a = f.pts[0], b = f.pts[1];
+      if (f.line && a && b && a.placed && b.placed && (a.x !== b.x || a.y !== b.y)) {
+        const dx = b.x - a.x, dy = b.y - a.y, big = 4 * ((Graph.xMax - Graph.xMin) + (Graph.yMax - Graph.yMin));
+        const len = Math.hypot(dx, dy);
+        ctx.beginPath();
+        ctx.moveTo(toSX(a.x - dx / len * big), toSY(a.y - dy / len * big));
+        ctx.lineTo(toSX(a.x + dx / len * big), toSY(a.y + dy / len * big));
+        ctx.strokeStyle = a.color || f.color; ctx.lineWidth = 2.5; ctx.setLineDash([]); ctx.stroke();
+      }
       f.pts.forEach((p, i) => {
+        if (!p.placed) return;
         const sx = toSX(p.x), sy = toSY(p.y);
         const r = f.size + (this._dragging === i ? 2 : 0);
         ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2);
@@ -14345,6 +14363,11 @@ setTimeout(() => DataLists.updateAllUI(), 50);
           ctx.strokeStyle = halo; ctx.lineWidth = 4; ctx.strokeText(text, tx, ty);
           ctx.fillStyle = ink; ctx.fillText(text, tx, ty);
         };
+        // the point a click on empty space moves next
+        if (f.click && i === f.active && f.pts.filter((q) => !q.fixed).length > 1 && f.pts.every((q) => q.placed)) {
+          ctx.beginPath(); ctx.arc(sx, sy, r + 4, 0, Math.PI * 2);
+          ctx.strokeStyle = p.color || f.color; ctx.lineWidth = 1.5; ctx.stroke();
+        }
         if (p.label) lab(13, p.label, sx + r + 3, sy - r - 1);
         if (f.coords || this._dragging === i) {
           lab(12, '(' + String(Graph.fmtPi(p.x, 2)).replace(/^-/, '−') + ', ' + String(Graph.fmtPi(p.y, 2)).replace(/^-/, '−') + ')',
@@ -14363,14 +14386,56 @@ setTimeout(() => DataLists.updateAllUI(), 50);
         ctx.fill(); ctx.globalAlpha = 1;
         ctx.fillStyle = halo; ctx.textAlign = 'left'; ctx.fillText(t, sx - tw - 2, sy + 3);
       });
+      // place mode: say what a click does until every point is down
+      const next = f.click ? f.pts.findIndex((q) => !q.placed) : -1;
+      if (next >= 0) {
+        const lbl = f.pts[next].label;
+        const own = f.pts.filter((q) => !q.fixed), k = own.indexOf(f.pts[next]);
+        const t = 'Click to place ' + (lbl ? 'point ' + lbl : (own.length > 1 ? 'point ' + (k + 1) + ' of ' + own.length : 'the point'));
+        ctx.font = '600 13px "DM Sans", system-ui, sans-serif';
+        const tw = ctx.measureText(t).width;
+        ctx.globalAlpha = 0.9; ctx.fillStyle = halo;
+        ctx.beginPath(); ctx.roundRect ? ctx.roundRect(8, 8, tw + 16, 24, 8) : ctx.rect(8, 8, tw + 16, 24); ctx.fill();
+        ctx.globalAlpha = 1; ctx.fillStyle = ink; ctx.textAlign = 'left'; ctx.fillText(t, 16, 25);
+      }
       ctx.restore();
+    },
+    // index of the placed point under (mx, my), the top one first; -1 for none
+    _freeHit(mx, my, w, h) {
+      const f = this.free;
+      for (let i = f.pts.length - 1; i >= 0; i--) {
+        if (!f.pts[i].placed || f.pts[i].fixed) continue;
+        const sx = (f.pts[i].x - Graph.xMin) / (Graph.xMax - Graph.xMin) * w;
+        const sy = (Graph.yMax - f.pts[i].y) / (Graph.yMax - Graph.yMin) * h;
+        if (Math.hypot(sx - mx, sy - my) < Math.max(SNAP_RADIUS, f.size + 6)) return i;
+      }
+      return -1;
+    },
+    // place: 'click'. A click on a point picks it; a click on empty space puts
+    // the next unplaced point there, or — every point down — moves the picked
+    // one (the last placed or dragged). One point: a click always moves it.
+    placeClick(mx, my, w, h) {
+      const f = this.free;
+      if (!f || !f.click) return;
+      const hit = this._freeHit(mx, my, w, h);
+      if (hit >= 0) { f.active = hit; Graph.render(); return; }
+      let i = f.pts.findIndex((q) => !q.placed);
+      if (i < 0) i = f.active >= 0 ? f.active : f.pts.map((q) => !q.fixed).lastIndexOf(true);
+      if (i < 0) return;
+      const raw = this.screenToMath(mx, my, w, h);
+      const p = f.pts[i];
+      p.x = freeSnap(raw.x, f.xStep, Graph.xMin, Graph.xMax);
+      p.y = freeSnap(raw.y, f.yStep, Graph.yMin, Graph.yMax);
+      p.placed = true; f.active = i;
+      Graph.render();
+      this.reportPoints(i);
     },
     reportPoints(i) {
       const f = this.free;
       if (!f || !f.replyTo || !window.parent) return;
       window.parent.postMessage({
         type: f.replyTo, index: i, x: f.pts[i].x, y: f.pts[i].y,
-        points: f.pts.map((p) => ({ x: p.x, y: p.y })),
+        points: f.pts.map((p) => (p.placed ? { x: p.x, y: p.y } : null)),
       }, '*');
     },
 
@@ -15251,7 +15316,13 @@ setTimeout(() => DataLists.updateAllUI(), 50);
     //   pointSize, coords (label every point with its coordinates; otherwise
     //   only the one being dragged), replyTo } → { type: replyTo, index, x, y,
     //   points } on every move (nothing at the start: an untouched point stays
-    //   unanswered). { cancel: true } ends it.
+    //   unanswered). place: 'click' — no point is on the graph until the
+    //   student clicks it there (a point sent placed: true is a kept answer);
+    //   a click on a point picks it, and once all are down a click moves the
+    //   picked one; unplaced points report as null. line: true draws the line
+    //   through the first two. A point sent fixed: true is a given point:
+    //   drawn from the start, never grabbed, picked, moved or reported.
+    //   { cancel: true } ends it.
     'kovalna-points': function(msg) {
       if (!window._kalcSketch) return;
       if (msg.cancel) { window._kalcSketch.deactivate(); return; }

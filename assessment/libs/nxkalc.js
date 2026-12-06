@@ -34,7 +34,7 @@
   'use strict';
   if (window.NXKalc) return;
 
-  var KALC_VERSION = '125';
+  var KALC_VERSION = '127';
 
   // Where the Kalc lives: this file's own server. nx's question pages load
   // engine scripts by full address and set window.staticroot to the engine.
@@ -539,9 +539,13 @@
         var o = { x: p.x, y: p.y };
         if (p.color) o.color = p.color;
         if (p.label) o.label = p.label;
+        if (p.placed) o.placed = true;
+        if (p.fixed) o.fixed = true;
         return o;
       }) };
-      ['xSnap', 'ySnap', 'pointSize', 'coords'].forEach(function (k) { if (fp[k] != null) pm[k] = fp[k]; });
+      // place 'click': no point is down until the student clicks it there;
+      // line: the line through the first two (KALC 126)
+      ['xSnap', 'ySnap', 'pointSize', 'coords', 'place', 'line'].forEach(function (k) { if (fp[k] != null) pm[k] = fp[k]; });
       calc._post(pm);
       window.addEventListener('message', function (ev) {
         if (ev.source !== calc._kalcFrame.contentWindow || !ev.data || ev.data.type !== fpType) return;
