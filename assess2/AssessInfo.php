@@ -6,6 +6,7 @@
 
 require_once __DIR__ . '/../includes/exceptionfuncs.php';
 require_once __DIR__ . '/../includes/Rand.php';
+require_once __DIR__ . '/nxcopies.php';
 /**
  * Primary class for working with assessment settings
  */
@@ -819,6 +820,14 @@ class AssessInfo
       }
     }
 
+    // (nx) copies kept together when shuffled, and kept different (assess2/nxcopies.php)
+    $nxsets = nx_copy_sets($this->DBH, $this->curAid);
+    $nxqsetof = empty($nxsets) ? [] : $this->nxQuestionSetOf($qout);
+    $nxkeys = empty($nxsets) ? [] : nx_together_keys($qout, $nxsets, $nxqsetof);
+    if (!empty($nxkeys) && ($this->assessData['shuffle']&(1+16+32))) {
+      $qout = nx_shuffle_runs($qout, $nxkeys, $this->assessData['shuffle'],
+        $this->assessData['pagebreaks'] ?? [], $RND);
+    } else {
     if ($this->assessData['shuffle']&16 && count($qout)>0) {
         //shuffle all but first
         $firstq = array_shift($qout);
@@ -859,6 +868,7 @@ class AssessInfo
     if ($this->assessData['shuffle']&32 && !empty($lastq)) {
         array_push($qout, $lastq);
     }
+    } // (nx) end of the stock shuffle
 
     //pick seeds
     if ($this->assessData['shuffle']&2) { //all questions same seed
@@ -906,7 +916,59 @@ class AssessInfo
         }
       }
     }
+    // (nx) a copy's chosen variables different from the earlier copies' (every question
+    // having the same seed, shuffle bit 2, leaves nothing to choose)
+    if (!empty($nxsets) && !($this->assessData['shuffle']&2)) {
+      $seeds = nx_unique_seeds($qout, $seeds, $nxsets, $nxqsetof,
+        function ($qs, $seed, $vars) { return nx_question_values($this->DBH, $qs, $seed, $vars); },
+        function ($qid, $seed, $try) use ($oldseeds) {
+          $avoid = ($oldseeds !== false && isset($oldseeds[$qid])) ? [$oldseeds[$qid]] : [];
+          return $this->nxAnotherSeed($qid, $seed, $try, $avoid);
+        });
+    }
     return array($qout, $seeds);
+  }
+
+  /** (nx) Each question's question set: qid => questionsetid. */
+  private function nxQuestionSetOf($qids) {
+    $missing = array_values(array_unique(array_filter($qids, function ($q) {
+      return !isset($this->questionData[$q]);
+    })));
+    if (count($missing) > 0) {
+      $this->loadQuestionSettings($missing, true);
+    }
+    $out = array();
+    foreach ($qids as $q) {
+      if (isset($this->questionData[$q]['questionsetid'])) {
+        $out[$q] = intval($this->questionData[$q]['questionsetid']);
+      }
+    }
+    return $out;
+  }
+
+  /**
+   * (nx) Another seed for a question, drawn as assignQuestionsAndSeeds draws one: from its
+   * fixed seeds if it has some, else at random; with every student given the same seeds
+   * (shuffle bit 4), the next one in a fixed order, so every student still gets the same.
+   */
+  private function nxAnotherSeed($qid, $seed, $try, $avoid = array()) {
+    $fixed = $this->questionData[$qid]['fixedseeds'] ?? null;
+    if (!empty($fixed)) {
+      if ($this->assessData['shuffle']&4) {
+        $at = array_search($seed, $fixed);
+        return $fixed[(($at === false ? 0 : $at) + $try) % count($fixed)];
+      }
+      return $fixed[rand(0, count($fixed)-1)];
+    }
+    if ($this->assessData['shuffle']&4) {
+      return $seed + 10000*$try;
+    }
+    $looplimit = 0;
+    do {
+      $newseed = rand(1,9999);
+      $looplimit++;
+    } while ($looplimit < 10 && ($newseed == $seed || in_array($newseed, $avoid)));
+    return $newseed;
   }
 
 
@@ -918,9 +980,12 @@ class AssessInfo
   * @param  boolean $oldseeds     An array of previous seeds used for this question.
   * @param  boolean $oldquestions Optional. An array of previous questions
   *                               used in the asessment.
+  * @param  array   $siblings     Optional (nx). The other questions of the version as
+  *                               they stand, array(array(qid, seed), ...): a copy's
+  *                               chosen variables are kept different from theirs.
   * @return array                 array($question, $seed)
   */
-  public function regenQuestionAndSeed($oldquestion, $oldseeds, $oldquestions=array()) {
+  public function regenQuestionAndSeed($oldquestion, $oldseeds, $oldquestions=array(), $siblings=array()) {
     $newq = $oldquestion;  //by default, reuse same question
     if (!in_array($oldquestion, $this->assessData['itemorder'])) {
       //the question must be in a grouping.  Find the group.
@@ -980,6 +1045,19 @@ class AssessInfo
           $newseed = rand(1,9999);
           $looplimit++;
         } while ($looplimit < 10 && in_array($newseed, $oldseeds));
+      }
+    }
+    // (nx) a copy's chosen variables kept different from the other copies'
+    if (!empty($siblings) && !($this->assessData['shuffle']&2)) {
+      $nxsets = nx_copy_sets($this->DBH, $this->curAid);
+      if (!empty($nxsets)) {
+        $nxqsetof = $this->nxQuestionSetOf(array_merge(array($newq),
+          array_map(function ($s) { return $s[0]; }, $siblings)));
+        $newseed = nx_unique_regen_seed(intval($newq), intval($newseed), $siblings, $nxsets, $nxqsetof,
+          function ($qs, $seed, $vars) { return nx_question_values($this->DBH, $qs, $seed, $vars); },
+          function ($qid, $seed, $try) use ($oldseeds) {
+            return $this->nxAnotherSeed($qid, $seed, $try, $oldseeds);
+          });
       }
     }
     // make sure they're ints

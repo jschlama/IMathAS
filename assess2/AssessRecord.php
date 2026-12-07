@@ -486,7 +486,8 @@ class AssessRecord
         $seed = $forceseed;
     } else {
         list($oldquestions, $oldseeds) = $this->getOldQuestions($qn);
-        list($question, $seed) = $this->assess_info->regenQuestionAndSeed($qid, $oldseeds, $oldquestions);
+        list($question, $seed) = $this->assess_info->regenQuestionAndSeed($qid, $oldseeds, $oldquestions,
+          $this->nxSiblings(count($this->data['assess_versions'])-1, $qn));
     }
     // build question data
     $newver = array(
@@ -520,7 +521,8 @@ class AssessRecord
     if (count($qdata['question_versions']) > 1 || !empty($qdata['drillcomplete'])) {
       // a previous run completed (or left extra versions behind); reset for a fresh run
       list($oldquestions, $oldseeds) = $this->getOldQuestions($qn);
-      list($newq, $newseed) = $this->assess_info->regenQuestionAndSeed($qid, $oldseeds, $oldquestions);
+      list($newq, $newseed) = $this->assess_info->regenQuestionAndSeed($qid, $oldseeds, $oldquestions,
+        $this->nxSiblings($lastaver, $qn));
       $qdata['question_versions'] = array(array(
         'qid' => $newq,
         'seed' => $newseed,
@@ -772,6 +774,29 @@ class AssessRecord
     );
     $qdata['drillstatus'] = 0;
     unset($qdata['drillend']);
+  }
+
+  /**
+   * (nx) The other questions of an assessment version as they stand: array(qid, seed) of the
+   * current version of each question but $qn. A regenerated copy's chosen variables are kept
+   * different from theirs (assess2/nxcopies.php).
+   * @param  int $av  Assessment version
+   * @param  int $qn  Question # being regenerated
+   * @return array
+   */
+  public function nxSiblings($av, $qn) {
+    $out = array();
+    if (empty($this->data['assess_versions'][$av]['questions'])) {
+      return $out;
+    }
+    foreach ($this->data['assess_versions'][$av]['questions'] as $thisqn => $qdata) {
+      if ($thisqn == $qn || empty($qdata['question_versions'])) {
+        continue;
+      }
+      $cur = $qdata['question_versions'][count($qdata['question_versions']) - 1];
+      $out[] = array(intval($cur['qid']), intval($cur['seed']));
+    }
+    return $out;
   }
 
   /**
@@ -4328,7 +4353,8 @@ class AssessRecord
       }
       if (count($qvers) == 1) { // only 1 ver, so will need to rebuild it
         list($oldquestions, $oldseeds) = $this->getOldQuestions($qn);
-        list($question, $seed) = $this->assess_info->regenQuestionAndSeed($qvers[0]['qid'], $oldseeds, $oldquestions);
+        list($question, $seed) = $this->assess_info->regenQuestionAndSeed($qvers[0]['qid'], $oldseeds, $oldquestions,
+          $this->nxSiblings($av, $qn));
         $qvers[0] = array(
           'qid' => $question,
           'seed' => $seed,
