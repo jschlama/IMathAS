@@ -362,6 +362,12 @@ function scoremultiorder($stua, $answer, $swap, $type = 'string', $weights = nul
             $v = $newans[$k];
             $newansval[$k] = evalMathParser($v);
         }
+        // nx: a typed value like 5/4 or sqrt(2) is compared by its value, as the key is
+        foreach ($stua as $k => $v) {
+            if ($v !== null && $v !== '' && !is_numeric($v)) {
+                $stua[$k] = evalMathParser($v);
+            }
+        }
     } else if ($type == 'complex' || $type == 'calccomplex') {
         foreach ($swapindices as $k) {
             $v = $newans[$k];
@@ -382,6 +388,15 @@ function scoremultiorder($stua, $answer, $swap, $type = 'string', $weights = nul
         }
         foreach ($stua as $k => $v) {
             $stua[$k] = explode(',', substr($v, 1, -1));
+            // nx: calcntuple evaluates the key's coordinates, so evaluate the student's too -
+            // otherwise a typed (5/4,0) never matches and loses credit when the boxes are reordered
+            if ($type == 'calcntuple') {
+                foreach ($stua[$k] as $j => $vv) {
+                    if (!is_numeric($vv)) {
+                        $stua[$k][$j] = evalMathParser($vv);
+                    }
+                }
+            }
         }
     }
     if ($weights !== null) {
