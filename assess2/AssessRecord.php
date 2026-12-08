@@ -13,6 +13,7 @@ require_once __DIR__ . '/questions/ScoreEngine.php';
 require_once __DIR__ . '/questions/models/ScoreQuestionParams.php';
 require_once __DIR__ . '/../includes/TeacherAuditLog.php';
 require_once __DIR__ . '/../includes/exceptionfuncs.php';
+require_once __DIR__ . '/nxlayout.php';
 
 use IMathAS\assess2\questions\QuestionGenerator;
 use IMathAS\assess2\questions\models\QuestionParams;
@@ -797,6 +798,119 @@ class AssessRecord
       $out[] = array(intval($cur['qid']), intval($cur['seed']));
     }
     return $out;
+  }
+
+  /**
+   * (nx) Where the assessment's parts stand for this record's current assessment version
+   * (assess2/nxlayout.php nx_parts_state): null when the assessment has fewer than two parts.
+   * On homework (by_question) a part opens once every question of the parts before it is
+   * finished (nxQuestionFinished); on a test (by_assessment) once the part before it is handed
+   * in (nxClosePart), and a handed-in part is shut. With no version dealt yet, only the first
+   * part is open and `starts` is empty.
+   * @param  bool $canViewAll  A teacher's preview: the gates don't apply, every part is open
+   * @return array|null
+   */
+  public function nxPartsState($canViewAll = false) {
+    $parts = $this->assess_info->nxParts();
+    if ($parts === null) {
+      return null;
+    }
+    $rule = ($this->assess_info->getSetting('submitby') == 'by_question') ? 'correct' : 'handin';
+    $partOfQn = array();
+    $closed = array();
+    if (!empty($this->assessRecord)) {
+      $this->parseData();
+    }
+    if (!empty($this->data['assess_versions'])) {
+      $aver = $this->getAssessVer('last');
+      $questions = $aver['questions'] ?? array();
+      $partOfQn = nx_parts_of_version($parts['of'], $questions);
+      if ($rule === 'handin') {
+        $closed = $aver['nx_closed'] ?? array();
+      } else if (!$canViewAll) {
+        $qids = array();
+        foreach ($questions as $qdata) {
+          if (!empty($qdata['question_versions'])) {
+            $qids[] = $qdata['question_versions'][count($qdata['question_versions']) - 1]['qid'];
+          }
+        }
+        $this->assess_info->nxLoadQuestionSettings($qids);
+      }
+    }
+    return nx_parts_state($parts['names'], $partOfQn, $rule, is_array($closed) ? $closed : array(),
+      function ($qn) { return $this->nxQuestionFinished($qn); }, (bool) $canViewAll);
+  }
+
+  /**
+   * (nx) Whether a question of the current assessment version is finished, for a homework
+   * part's gate: its last score is full credit, or it has no tries left (the engine's own count,
+   * as the player shows it) and no new version can be had (canRegenQuestion). A withdrawn
+   * question is finished.
+   * @param  int $qn  Question #
+   * @return boolean
+   */
+  public function nxQuestionFinished($qn) {
+    $aver = $this->getAssessVer('last');
+    if (empty($aver['questions'][$qn]['question_versions'])) {
+      return true;
+    }
+    $qvers = $aver['questions'][$qn]['question_versions'];
+    $qid = $qvers[count($qvers) - 1]['qid'];
+    if (!empty($aver['questions'][$qn]['withdrawn']) ||
+      intval($this->assess_info->getQuestionSetting($qid, 'withdrawn')) !== 0
+    ) {
+      return true;
+    }
+    $qobj = $this->getQuestionObject($qn, true, false, false);
+    if ($qobj['rawscore'] > .99) {
+      return true;
+    }
+    if ($qobj['try'] < $qobj['tries_max']) {
+      return false;
+    }
+    return !$this->canRegenQuestion($qn, $qid);
+  }
+
+  /**
+   * (nx) Hand in part $p of a test (assess2/nxclosepart.php): recorded as nx_closed on the
+   * current assessment version, so a retake starts with every part open. Nothing else is
+   * saved: answers already autosaved stay, and are scored when the test is handed in. Only the
+   * first part not yet handed in, and never the last (it is handed in with the test).
+   * @param  int $p  The part's index
+   * @return array|null  null when done (save the record after), else the JSON error
+   */
+  public function nxClosePart($p) {
+    $state = $this->nxPartsState();
+    if ($state === null) {
+      return array('error' => 'invalid_params', 'detail' => 'This assessment has no parts.');
+    }
+    if ($state['rule'] !== 'handin' || empty($this->data['assess_versions'])) {
+      return array('error' => 'invalid_params',
+        'detail' => 'Parts are handed in only on an assessment submitted as a whole.');
+    }
+    $n = count($state['names']);
+    if ($p < 0 || $p >= $n) {
+      return array('error' => 'invalid_params', 'detail' => 'There is no such part.');
+    }
+    if (in_array($p, $state['closed'], true)) {
+      return array('error' => 'nx_part_closed', 'part' => $p,
+        'detail' => $state['names'][$p] . ' is already handed in.');
+    }
+    if ($p !== $state['open']) {
+      return array('error' => 'nx_part_locked', 'part' => $p,
+        'detail' => $state['names'][$state['open']] . ' must be handed in before ' . $state['names'][$p] . '.');
+    }
+    if ($p === $n - 1) {
+      return array('error' => 'nx_part_last', 'part' => $p,
+        'detail' => 'The last part is handed in with the assessment.');
+    }
+    $closed = $state['closed'];
+    $closed[] = $p;
+    sort($closed);
+    $lastaver = count($this->data['assess_versions']) - 1;
+    $this->data['assess_versions'][$lastaver]['nx_closed'] = $closed;
+    $this->need_to_record = true;
+    return null;
   }
 
   /**

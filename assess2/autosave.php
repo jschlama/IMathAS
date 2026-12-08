@@ -121,6 +121,12 @@ if (!$assess_record->hasUnsubmittedAttempt()) {
   exit;
 }
 
+// (nx) a question of a part not open yet, or handed in, is refused to a student
+// (assess2/nxlayout.php)
+if (!$canViewAll) {
+  nx_refuse_gated($assess_record->nxPartsState(), array_keys($qns), $canViewAll);
+}
+
 list($qids,$toloadqids) = $assess_record->getQuestionIds(array_keys($qns));
 
 // load question settings and code

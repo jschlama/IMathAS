@@ -162,13 +162,23 @@ if ($dsn) {
     };
 
     // No nx rows: the stock deal. With every student the same (shuffle 1+4) it is fixed, and
-    // the stock code gives the same: compare with the engine as it was, from git.
+    // the stock code gives the same: compare with the engine as it was before any nx change
+    // (the newest AssessInfo in git without an "(nx)" mark), from git.
     list($aid0, $ids0) = $make(1 + 4);
     // The stock class beside the real one (its includes are relative), loaded in a process of
     // its own, then removed. The engine's generator depends on assessver: both ways.
+    $repo = realpath(__DIR__ . '/../..');
+    $stockRev = 'HEAD';
+    foreach (explode("\n", trim((string) shell_exec('git -C ' . escapeshellarg($repo) . ' log --format=%H -- assess2/AssessInfo.php'))) as $h) {
+        $src = (string) shell_exec('git -C ' . escapeshellarg($repo) . ' show ' . escapeshellarg($h . ':assess2/AssessInfo.php'));
+        if ($src !== '' && strpos($src, '(nx)') === false) { $stockRev = $h; break; }
+    }
     $stockFile = __DIR__ . '/../../assess2/nxstock-' . getmypid() . '.php';
     $runFile = sys_get_temp_dir() . '/nxcopies-stock-' . getmypid() . '.php';
-    shell_exec('git -C ' . escapeshellarg(__DIR__ . '/../..') . ' show HEAD:assess2/AssessInfo.php > ' . escapeshellarg($stockFile));
+    register_shutdown_function(function () use ($stockFile, $runFile) { // even when the engine exits
+        foreach ([$stockFile, $runFile] as $f) { if (file_exists($f)) { unlink($f); } }
+    });
+    shell_exec('git -C ' . escapeshellarg($repo) . ' show ' . escapeshellarg($stockRev . ':assess2/AssessInfo.php') . ' > ' . escapeshellarg($stockFile));
     foreach ([null, 2] as $ver) {
         if ($ver === null) { unset($GLOBALS['assessver']); } else { $GLOBALS['assessver'] = $ver; }
         list(, $mine) = $deal($aid0);

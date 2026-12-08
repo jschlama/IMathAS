@@ -103,6 +103,12 @@ if ($assessInfoOut['submitby'] == 'by_question') {
 // get showwork_after, showwork_cutoff (min), showwork_cutoff_in (timestamp)
 getShowWorkAfter($assessInfoOut, $assess_record, $assess_info);
 
+// (nx) the parts (assess2/nxlayout.php)
+$nx_parts = nx_parts_out($assess_record->nxPartsState($canViewAll));
+if ($nx_parts !== null) {
+  $assessInfoOut['nx_parts'] = $nx_parts;
+}
+
 //prep date display
 prepDateDisp($assessInfoOut);
 

@@ -275,6 +275,12 @@ $assessInfoOut['summary'] = filter($assessInfoOut['summary']);
 
 $assessInfoOut['srready'] = ($_SESSION['userprefs']['graphdisp'] == 0 && $_SESSION['userprefs']['drawentry'] == 0);
 
+// (nx) the parts (assess2/nxlayout.php)
+$nx_parts = nx_parts_out($assess_record->nxPartsState($canViewAll));
+if ($nx_parts !== null) {
+  $assessInfoOut['nx_parts'] = $nx_parts;
+}
+
 //prep date display
 prepDateDisp($assessInfoOut);
 

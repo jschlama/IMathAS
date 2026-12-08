@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../includes/exceptionfuncs.php';
 require_once __DIR__ . '/../includes/Rand.php';
 require_once __DIR__ . '/nxcopies.php';
+require_once __DIR__ . '/nxlayout.php';
 /**
  * Primary class for working with assessment settings
  */
@@ -21,6 +22,7 @@ class AssessInfo
   private $exception = null;
   private $exceptionfunc = null;
   private $resetdata = array();
+  private $nxLayoutRead = false; // (nx) nx_layout_read of the layout row, or null; false: not read yet
 
 
  /**
@@ -781,7 +783,10 @@ class AssessInfo
     if ($oldquestions !== false && $oldseeds !== false) {
       $oldseeds = array_combine($oldquestions, $oldseeds);
     }
+    $nxfrom = array(); // (nx) the itemorder entry each question was dealt from
+    $nxentry = -1;
     foreach ($this->assessData['itemorder'] as $qid) {
+      $nxentry++;
       //if is some type of grouping of questions
       if (is_array($qid)) {
         if ($qid['type'] == 'pool') {
@@ -818,13 +823,21 @@ class AssessInfo
       } else {
         $qout[] = intval($qid);
       }
+      // (nx)
+      while (count($nxfrom) < count($qout)) { $nxfrom[] = $nxentry; }
     }
 
     // (nx) copies kept together when shuffled, and kept different (assess2/nxcopies.php)
     $nxsets = nx_copy_sets($this->DBH, $this->curAid);
     $nxqsetof = empty($nxsets) ? [] : $this->nxQuestionSetOf($qout);
-    $nxkeys = empty($nxsets) ? [] : nx_together_keys($qout, $nxsets, $nxqsetof);
-    if (!empty($nxkeys) && ($this->assessData['shuffle']&(1+16+32))) {
+    $nxlayout = $this->nxLayout();
+    $nxkeys = (empty($nxsets) || !empty($nxlayout['active'])) ? [] : nx_together_keys($qout, $nxsets, $nxqsetof);
+    if (!empty($nxlayout['active'])) {
+      // (nx) groups and parts (assess2/nxlayout.php): the order follows the layout's tree
+      $qout = nx_layout_deal($nxlayout, $this->assessData['itemorder'], $qout, $nxfrom,
+        empty($nxsets) ? [] : nx_layout_keep_keys($qout, $nxsets, $nxqsetof),
+        intval($this->assessData['shuffle']), $this->assessData['pagebreaks'] ?? [], $RND);
+    } else if (!empty($nxkeys) && ($this->assessData['shuffle']&(1+16+32))) {
       $qout = nx_shuffle_runs($qout, $nxkeys, $this->assessData['shuffle'],
         $this->assessData['pagebreaks'] ?? [], $RND);
     } else {
@@ -927,6 +940,38 @@ class AssessInfo
         });
     }
     return array($qout, $seeds);
+  }
+
+  /**
+   * (nx) The assessment's layout (groups and parts, assess2/nxlayout.php) read over its
+   * itemorder, or null when it has no layout row (or no nx table here).
+   */
+  public function nxLayout() {
+    if ($this->nxLayoutRead === false) {
+      $doc = nx_question_layout($this->DBH, intval($this->curAid));
+      $this->nxLayoutRead = ($doc === null) ? null :
+        nx_layout_read($this->assessData['itemorder'], $doc);
+    }
+    return $this->nxLayoutRead;
+  }
+
+  /**
+   * (nx) The assessment's parts: null with fewer than two, else
+   * ['names' => [...], 'of' => question id => part index].
+   */
+  public function nxParts() {
+    $read = $this->nxLayout();
+    return ($read === null) ? null : nx_layout_parts_of_questions($read, $this->assessData['itemorder']);
+  }
+
+  /** (nx) Load the settings of those of these questions not loaded yet (the parts' gates). */
+  public function nxLoadQuestionSettings($qids) {
+    $missing = array_values(array_unique(array_filter($qids, function ($q) {
+      return !isset($this->questionData[$q]);
+    })));
+    if (count($missing) > 0) {
+      $this->loadQuestionSettings($missing, false, false);
+    }
   }
 
   /** (nx) Each question's question set: qid => questionsetid. */

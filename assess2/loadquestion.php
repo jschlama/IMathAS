@@ -105,6 +105,11 @@ if ($canViewAll) {
     $assess_record->setIncludeErrors(true); //only show errors to teachers/tutors
 }
 
+// (nx) a question of a part not open yet, or handed in, is refused to a student
+// (assess2/nxlayout.php); autosaves sent along for such questions are not kept
+$nx_parts_state = $canViewAll ? null : $assess_record->nxPartsState();
+nx_refuse_gated($nx_parts_state, array($qn), $canViewAll);
+
 // if livepoll, look up status and verify
 if (!$isteacher && $assess_info->getSetting('displaymethod') === 'livepoll') {
   $stm = $DBH->prepare("SELECT * FROM imas_livepoll_status WHERE assessmentid=:assessmentid");
@@ -239,6 +244,9 @@ if (!empty($_POST['autosave-tosaveqn'])) {
         $timeactive = [];
     } else {
         $timeactive = json_decode($_POST['autosave-timeactive'], true);
+    }
+    if (is_array($qns)) { // (nx)
+        $qns = nx_gate_keep_open_keys($nx_parts_state, $qns, $canViewAll);
     }
     if ($qns !== null && $lastloaded !== null && $timeactive !== null) {
         list($qids,$toloadqids) = $assess_record->getQuestionIds(array_keys($qns));
