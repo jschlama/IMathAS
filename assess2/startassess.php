@@ -412,6 +412,12 @@ if ($assess_info->getSetting('singleshowwork')) {
 // if practice, add that
 $assessInfoOut['in_practice'] = $in_practice;
 
+// (nx) the parts (assess2/nxlayout.php)
+$nx_parts = nx_parts_out($assess_record->nxPartsState($canViewAll));
+if ($nx_parts !== null) {
+  $assessInfoOut['nx_parts'] = $nx_parts;
+}
+
 // save record if needed
 $assess_record->saveRecordIfNeeded();
 

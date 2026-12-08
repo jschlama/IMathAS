@@ -136,6 +136,18 @@ if (!$isteacher && $assess_info->getSetting('displaymethod') === 'livepoll') {
   $assess_info->overrideSetting('showans', 'never');
 }
 
+// (nx) a question of a part not open yet, or handed in, is refused to a student
+// (assess2/nxlayout.php). Handing in the assessment (endattempt) is never refused: it scores
+// everything as ever, but takes no new answers for those questions.
+if (!$canViewAll) {
+  $nx_parts_state = $assess_record->nxPartsState();
+  if ($end_attempt) {
+    $qns = nx_gate_keep_open($nx_parts_state, $qns, $canViewAll);
+  } else {
+    nx_refuse_gated($nx_parts_state, $qns, $canViewAll);
+  }
+}
+
 if ($preview_all) {
   $assess_record->setTeacherInGb(true); // enables answers showing
 }
@@ -273,6 +285,9 @@ if ($assess_info->getSetting('displaymethod') === 'drill') {
   }
 }
 
+// (nx) the parts as they stand now that the questions are scored (assess2/nxlayout.php)
+$nx_parts_state = $assess_record->nxPartsState($canViewAll);
+
 // save autosaves, if set
 $assessInfoOut['saved_autosaves'] = false;
 if (!empty($_POST['autosave-tosaveqn'])) {
@@ -283,6 +298,9 @@ if (!empty($_POST['autosave-tosaveqn'])) {
         $autosave_timeactive = [];
     } else {
         $autosave_timeactive = json_decode($_POST['autosave-timeactive'], true);
+    }
+    if (is_array($autosave_qns)) { // (nx) none for a gated question
+        $autosave_qns = nx_gate_keep_open_keys($nx_parts_state, $autosave_qns, $canViewAll);
     }
     if (!empty($autosave_qns) && $autosave_lastloaded !== null && $autosave_timeactive !== null) {
         list($autosave_qids,$autosave_toloadqids) = $assess_record->getQuestionIds(array_keys($autosave_qns));
@@ -428,6 +446,12 @@ if (($assessInfoOut['submitby'] == 'by_question' && !$in_practice) || $end_attem
 
 // get showwork_after, showwork_cutoff (min), showwork_cutoff_in (timestamp)
 getShowWorkAfter($assessInfoOut, $assess_record, $assess_info);
+
+// (nx) the parts (handing in scored the autosaves too)
+$nx_parts = nx_parts_out($end_attempt ? $assess_record->nxPartsState($canViewAll) : $nx_parts_state);
+if ($nx_parts !== null) {
+  $assessInfoOut['nx_parts'] = $nx_parts;
+}
 
 //prep date display
 prepDateDisp($assessInfoOut);
